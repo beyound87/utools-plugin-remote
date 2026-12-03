@@ -73,14 +73,17 @@ export function createPortPredictor(count = 16) { // 猜 16 个：公司出口�
         if (set.size < 2 || done.has(key)) return [];
         const sorted = [...set].sort((a, b) => a - b);
         const step = sorted[sorted.length - 1] - sorted[sorted.length - 2];
-        if (step < 1 || step > 16) return []; // 端口看起来是随机分配的：预测没有意义
         done.add(key);
+        // 要猜的端口：两次映射端口相近（+1、+2…顺序分配）→ 沿着步长往后猜；
+        // 相差很大（实测公司出口有两组端口池，各自缓慢递增，如 23512→23523、4573→4579）→ 围绕每个已知端口分别往后猜
+        const guesses = [];
+        if (step >= 1 && step <= 16) for (let i = 1; i <= count; i++) guesses.push(sorted[sorted.length - 1] + step * i);
+        else for (const base of sorted.slice(-3)) for (let i = 1; i <= Math.ceil(count / 2); i++) guesses.push(base + i);
         const out = [];
         // 类型偏好 2（真实公网地址为 100、中继为 0）
         const priority = (2 << 24) + (65535 << 8) + 255;
-        for (let i = 1; i <= count; i++) {
-            const port = sorted[sorted.length - 1] + step * i;
-            if (port > 65535) break;
+        for (const port of [...new Set(guesses)]) {
+            if (port > 65535 || set.has(port)) continue;
             seq += 1;
             out.push({ candidate: `candidate:${9100 + seq} 1 udp ${priority} ${c.address} ${port} typ srflx raddr 0.0.0.0 rport 0`, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex, usernameFragment: c.usernameFragment });
         }

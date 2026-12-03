@@ -51,7 +51,10 @@ test('symmetric NAT: predict the next ports once, below real srflx and above rel
     assert.equal(predict(c('113.98.236.114', 56312, { usernameFragment: 'u2' })).length, 3);
     const random = createPortPredictor();
     random(c('1.2.3.4', 1000));
-    assert.deepEqual(random(c('1.2.3.4', 40000)), [], 'random allocation: no prediction');
+    // 两组端口池（相差很大，各自缓慢递增，公司出口实测）：围绕每个已知端口往后猜
+    const pools = random(c('1.2.3.4', 40000)).map((x) => Number(x.candidate.split(' ')[5]));
+    assert.ok(pools.includes(1001) && pools.includes(40001), 'predict after each observed port');
+    assert.ok(!pools.includes(1000) && !pools.includes(40000), 'never repeat a real port');
     assert.deepEqual(createPortPredictor()({ type: 'host', protocol: 'udp', address: 'x.local', port: 1 }), []);
 });
 

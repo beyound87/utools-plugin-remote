@@ -2,7 +2,7 @@
     "$schema": "https://www.u-tools.cn/schema/plugin.json",
     "pluginName": "uRemote远程控制",
     "description": "轻量远程控制：设备码一键连接，直连优先、局域网加速；文件与文件夹传输、剪贴板同步、多屏与超级屏、语音、白板标注，手机浏览器也能控制电脑。",
-    "version": "0.5.59",
+    "version": "0.5.60",
     "main": "index.html",
     "logo": "logo.png",
     "preload": "preload.js",
