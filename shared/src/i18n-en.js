@@ -1914,5 +1914,6 @@ export default {
     'AI 没有给出回答': 'AI gave no answer',
     'AI 调用失败': 'AI request failed',
     'AI 没有响应，请稍后再试': 'AI is not responding; try again later',
-    '当前 uTools 版本不支持 AI（需要 7.0 以上）': 'This uTools version has no AI (7.0 or later required)'
+    '当前 uTools 版本不支持 AI（需要 7.0 以上）': 'This uTools version has no AI (7.0 or later required)',
+    '复制诊断信息': 'Copy diagnostics'
 };

@@ -11,6 +11,8 @@ const props = defineProps({
 const running = ref(false);
 const items = ref([]);
 const publicIp = ref('');
+const raw = ref(null); // 原始检测结果（复制诊断信息用）
+const copied = ref(false);
 
 async function run() {
     running.value = true;
@@ -18,12 +20,31 @@ async function run() {
     try {
         const result = await checkNetwork(props.signalUrl);
         publicIp.value = result.publicIp;
+        raw.value = result;
         items.value = explainNetwork(result);
         if (props.extra) items.value = [...items.value, ...(await props.extra().catch(() => []))];
     } catch (error) {
         items.value = [{ level: 'bad', title: '诊断失败', text: error.message || '请稍后重试' }];
     } finally {
         running.value = false;
+    }
+}
+/** 复制诊断信息：发给客服或技术人员排查（公网 IP 只保留前两段） */
+async function copyReport() {
+    const r = raw.value || {};
+    const ip = String(publicIp.value || '').replace(/^(\d+\.\d+)\..*/, '$1.x.x');
+    const lines = [
+        'uRemote ' + tr('网络诊断') + ' ' + new Date().toLocaleString(),
+        ...items.value.map((it) => '[' + it.level + '] ' + tr(it.title) + ' - ' + tr(it.text)),
+        'nat=' + (r.nat || '') + ' multiExit=' + Boolean(r.multiExit) + ' ipv6=' + r.ipv6 + ' signalMs=' + r.signalMs + ' ip=' + ip,
+        navigator.userAgent
+    ];
+    try {
+        await navigator.clipboard.writeText(lines.join('\n'));
+        copied.value = true;
+        setTimeout(() => (copied.value = false), 2000);
+    } catch {
+        /* 不允许写剪贴板 */
     }
 }
 </script>
@@ -38,6 +59,7 @@ async function run() {
             <b><i></i>{{ item.title }}</b>
             <p>{{ item.text }}</p>
         </div>
+        <button v-if="items.length && !running" class="btn soft sm copy-btn" @click="copyReport">{{ copied ? tr('已复制') : tr('复制诊断信息') }}</button>
         <p v-if="items.length && publicIp" class="hint">{{ tr('本机公网地址：') }}{{ publicIp }}</p>
     </div>
 </template>
@@ -52,4 +74,5 @@ async function run() {
 .item.bad i { background: var(--danger); }
 .item p { margin: 4px 0 0 16px; font-size: 12px; color: var(--text-2); line-height: 1.6; }
 p.hint { margin: 0; }
+.copy-btn { align-self: flex-start; }
 </style>
