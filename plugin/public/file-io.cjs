@@ -591,7 +591,7 @@ function cleanClipTemp(dir) {
     try {
         for (const name of fs.readdirSync(dir)) {
             const full = path.join(dir, name);
-            if (/^clip-[a-z0-9]+$/.test(name) && Date.now() - fs.statSync(full).mtimeMs > 86400000) fs.rmSync(full, { recursive: true, force: true });
+            if (/^(clip|print)-[a-z0-9]+$/.test(name) && Date.now() - fs.statSync(full).mtimeMs > 86400000) fs.rmSync(full, { recursive: true, force: true });
         }
     } catch {
         /* 目录不存在 */

@@ -382,8 +382,11 @@ public static class UrNative
     static readonly Dictionary<IntPtr, string> CursorByHandle = new Dictionary<IntPtr, string>();
     static readonly object CursorLock = new object();
     static bool cursorHidden;
-    static int lastInjectTick = -100000;
-    static int physicalTick = -100000;
+    // 毫秒计时用 Stopwatch：Environment.TickCount 每 24.9 天回绕，回绕前后会误判（.NET Framework 没有 TickCount64）
+    static readonly Stopwatch Clock = Stopwatch.StartNew();
+    static long Now() { return Clock.ElapsedMilliseconds; }
+    static long lastInjectTick = -100000;
+    static long physicalTick = -100000;
 
     static void InitCursors() {
         RestoreCursor(true); // 上次异常退出可能留下隐藏的光标：先恢复（同时建好光标对照表）
@@ -398,13 +401,13 @@ public static class UrNative
                 bool gotPos = GetCursorPos(out now);
                 if (!gotPos || (cursorHidden && !string.Equals(InputDesktop(), "Default", StringComparison.OrdinalIgnoreCase))) {
                     lock (CursorLock) { if (cursorHidden) RestoreCursor(); }
-                    physicalTick = Environment.TickCount;
+                    physicalTick = Now();
                     continue;
                 }
                 bool moved = now.X != last.X || now.Y != last.Y;
                 last = now;
-                if (!moved || unchecked(Environment.TickCount - lastInjectTick) < 300) continue;
-                physicalTick = Environment.TickCount;
+                if (!moved || Now() - lastInjectTick < 300) continue;
+                physicalTick = Now();
                 lock (CursorLock) { if (cursorHidden) RestoreCursor(); }
             }
         }) { IsBackground = true };
@@ -422,7 +425,7 @@ public static class UrNative
         lock (CursorLock) {
             if (!on) { RestoreCursor(); return true; }
             if (cursorHidden) return true;
-            if (unchecked(Environment.TickCount - physicalTick) < 3000) return false; // 本机有人在用鼠标：不隐藏
+            if (Now() - physicalTick < 3000) return false; // 本机有人在用鼠标：不隐藏
             var andPlane = new byte[128]; var xorPlane = new byte[128];
             for (int i = 0; i < andPlane.Length; i++) andPlane[i] = 0xFF;
             foreach (var id in CursorIds) {
@@ -630,7 +633,7 @@ public static class UrNative
             var type = Convert.ToString(e[0]);
             if (type == "m" && e.Length >= 3)
             {
-                lastInjectTick = Environment.TickCount;
+                lastInjectTick = Now();
                 double x = D(e[1]), y = D(e[2]);
                 var input = new INPUT { type = INPUT_MOUSE };
                 input.u.mi.dx = (int)Math.Round((x - vx) * 65535.0 / vw);
@@ -640,12 +643,12 @@ public static class UrNative
             }
             else if (type == "t" && e.Length >= 5)
             {
-                lastInjectTick = Environment.TickCount;
+                lastInjectTick = Now();
                 touchEvents.Add(e);
             }
             else if (type == "r" && e.Length >= 3)
             {
-                lastInjectTick = Environment.TickCount;
+                lastInjectTick = Now();
                 // 相对移动：不带 ABSOLUTE，游戏通过原始输入读取位移
                 var input = new INPUT { type = INPUT_MOUSE };
                 input.u.mi.dx = Math.Max(-2000, Math.Min(2000, I(e[1])));

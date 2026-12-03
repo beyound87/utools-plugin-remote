@@ -224,6 +224,26 @@ function launch(app) {
     return true;
 }
 
+// 图片 / 文本打印脚本（Windows PowerShell 5.1 自带 System.Drawing）：图片按页面等比缩放居中；文本自动换行分页
+const PRINT_NET = [
+    "$ErrorActionPreference='Stop'",
+    '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
+    'Add-Type -AssemblyName System.Drawing',
+    '$f=$env:UREMOTE_PRINT_FILE',
+    '$doc=New-Object System.Drawing.Printing.PrintDocument',
+    "if(-not $doc.PrinterSettings.IsValid){throw 'no default printer'}",
+    "$doc.DocumentName='uRemote'",
+    "if($env:UREMOTE_PRINT_KIND -eq 'image'){",
+    '  $img=[System.Drawing.Image]::FromFile($f)',
+    '  $doc.add_PrintPage({param($s,$e) $b=$e.MarginBounds; $r=[Math]::Min($b.Width/$img.Width,$b.Height/$img.Height); $w=$img.Width*$r; $h=$img.Height*$r; $e.Graphics.DrawImage($img,[single]($b.X+($b.Width-$w)/2),[single]($b.Y+($b.Height-$h)/2),[single]$w,[single]$h); $e.HasMorePages=$false})',
+    '}else{',
+    '  $script:rest=[IO.File]::ReadAllText($f)',
+    "  $font=New-Object System.Drawing.Font('Microsoft YaHei',10)",
+    '  $doc.add_PrintPage({param($s,$e) $c=0;$l=0; $e.Graphics.MeasureString($script:rest,$font,$e.MarginBounds.Size,[System.Drawing.StringFormat]::GenericTypographic,[ref]$c,[ref]$l)|Out-Null; $e.Graphics.DrawString($script:rest.Substring(0,$c),$font,[System.Drawing.Brushes]::Black,[System.Drawing.RectangleF]$e.MarginBounds,[System.Drawing.StringFormat]::GenericTypographic); $script:rest=$script:rest.Substring($c); $e.HasMorePages=$script:rest.Length -gt 0})',
+    '}',
+    '$doc.Print()'
+].join(';');
+
 /**
  * 远程打印：交给系统默认打印机。Windows 用文件关联的“打印”动作（PDF 需装有能打印的阅读器），macOS / Linux 用 lp。
  * 路径经环境变量传入，不拼进命令行（防注入）。
@@ -232,9 +252,12 @@ function printFile(file) {
     const { spawn } = require('child_process');
     return new Promise((resolve, reject) => {
         const win = process.platform === 'win32';
-        const child = win
-            ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Start-Process -FilePath $env:UREMOTE_PRINT_FILE -Verb Print -ErrorAction Stop'], { windowsHide: true, env: { ...process.env, UREMOTE_PRINT_FILE: file } })
-            : spawn('lp', [file]);
+        const ext = String(file).split('.').pop().toLowerCase();
+        // Windows：图片、文本用 .NET 自带的打印组件直接打到默认打印机（不依赖画图 / 记事本，也不弹向导）；PDF 交给已装的阅读器
+        const kind = /^(jpe?g|png|bmp|gif|tiff?)$/.test(ext) ? 'image' : ext === 'txt' ? 'text' : 'shell';
+        const child = !win
+            ? spawn('lp', [file])
+            : spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', kind === 'shell' ? '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Start-Process -FilePath $env:UREMOTE_PRINT_FILE -Verb Print -ErrorAction Stop' : PRINT_NET], { windowsHide: true, env: { ...process.env, UREMOTE_PRINT_FILE: file, UREMOTE_PRINT_KIND: kind } });
         let err = '';
         const timer = setTimeout(() => (child.kill(), reject(new Error('打印超时'))), 30000);
         child.stderr?.on('data', (d) => (err += String(d)).length > 2000 && (err = err.slice(-2000)));
@@ -242,7 +265,7 @@ function printFile(file) {
         child.on('exit', (code) => {
             clearTimeout(timer);
             if (code === 0) return resolve(true);
-            reject(new Error(/No application|没有.*关联|association/i.test(err) ? '对方电脑没有能打印这种文件的程序' : /printer|打印机|destination/i.test(err) ? '对方电脑没有可用的默认打印机' : '打印失败'));
+            reject(new Error(/No application|没有.*关联|association/i.test(err) ? (ext === 'pdf' ? '对方电脑没有能打印 PDF 的程序（如 Adobe Reader、WPS）' : '对方电脑没有能打印这种文件的程序') : /printer|打印机|destination|no default printer/i.test(err) ? '对方电脑没有可用的默认打印机' : '打印失败'));
         });
     });
 }

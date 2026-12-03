@@ -234,7 +234,7 @@ function alive(win) {
 }
 
 const services = {
-    version: '0.5.23',
+    version: '0.5.24',
     /** 本机网卡地址指纹：换了网络时会变（远程期间据此通知控制端重新找线路） */
     netSignature() {
         const list = [];
@@ -466,6 +466,20 @@ const services = {
         kill: (pid, name) => require('./ops.cjs').killProcess(pid, name),
         launchApps: () => require('./ops.cjs').launchApps(),
         launch: (app) => require('./ops.cjs').launch(app),
+        /** 删除远程打印留下的临时文件（只限剪贴板临时目录） */
+        removeTemp: (file) => {
+            try {
+                const dir = path.resolve(services.files.clipTempDir()) + path.sep;
+                const full = path.resolve(String(file || ''));
+                if (!full.startsWith(dir)) return;
+                const parent = path.dirname(full);
+                // 打印文件放在临时目录下的 print-xxx 子目录里：整个子目录删掉；否则只删文件
+                const target = path.dirname(parent) + path.sep === dir && /^print-[a-z0-9]+$/.test(path.basename(parent)) ? parent : full;
+                require('fs').rmSync(target, { recursive: true, force: true });
+            } catch {
+                /* 已删除 */
+            }
+        },
         /** 远程打印：只打印剪贴板临时目录里刚收到的文件 */
         print: (file) => {
             const dir = services.files.clipTempDir();

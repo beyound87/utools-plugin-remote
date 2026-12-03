@@ -173,7 +173,7 @@ const canRetry = (t) => ['failed', 'canceled', 'paused'].includes(t.state) && pr
             <span class="grow"></span>
             <span v-if="routeLabel" class="fm-route" :class="state.stats?.route" :title="state.stats?.route === 'relay' ? tr('经服务器中继，速度受中继带宽限制') : tr('点对点直连，速度取决于双方网络')">{{ tr(routeLabel) }}</span>
             <i v-if="lock('fileManager')" class="tier">{{ tr(lock('fileManager')) }}</i>
-            <button v-if="remote.printFiles" class="btn soft sm" :title="tr('选择文件，直接用对方电脑的默认打印机打印（支持 PDF、Office、文本和图片）')" @click="printInput?.click()">{{ tr('远程打印') }}</button>
+            <button v-if="remote.printFiles" class="btn soft sm" :title="tr('选择文件，直接用对方电脑的默认打印机打印（支持 PDF、文本和图片；Office 文档请先另存为 PDF）')" @click="printInput?.click()">{{ tr('远程打印') }}</button>
             <input ref="printInput" type="file" multiple hidden :accept="PRINT_ACCEPT" @change="onPrintPicked" />
             <button v-if="popped" class="btn soft sm" :title="tr('停靠回远程窗口右侧，与画面并排')" @click="emit('dock')">{{ tr('停靠到远程窗口') }}</button>
             <button v-else-if="canPop" class="btn soft sm" :title="tr('弹出为单独的窗口，不挤占远程画面')" @click="emit('pop')">{{ tr('独立窗口') }}</button>

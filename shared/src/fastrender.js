@@ -58,7 +58,8 @@ export function attachFastRender(receiver) {
     let needKey = true;
     let failures = 0;
     let goodStreak = 0;
-    let stopped = false;
+    let stopped = false; // 整体停止（会话结束）
+    let gaveUp = false; // 放弃低延迟解码（屡次失败）：之后只用原画面
     let lastFast = 0; // 低延迟画面最后一次出帧的时间
     let nativeReader = null;
     const debug = (globalThis.__fastRender = { frames: 0, keys: 0, decoded: 0, dropped: 0, skippedNoKey: 0, gaps: 0, backlogResets: 0, errors: 0, native: 0, paced: 0, late: 0 }); // 诊断计数
@@ -125,7 +126,7 @@ export function attachFastRender(receiver) {
 
     function write(frame) {
         // 显示端忙不过来时丢掉这一帧（不排队：排队就又有延迟了）
-        if (stopped || (writer.desiredSize != null && writer.desiredSize <= 0)) {
+        if (stopped || (writer.desiredSize != null && writer.desiredSize <= 0)) { // 注意：放弃低延迟解码（gaveUp）后原画面仍要写入
             debug.dropped += 1;
             return frame.close();
         }
@@ -153,7 +154,7 @@ export function attachFastRender(receiver) {
         failures += 1;
         goodStreak = 0;
         reset();
-        if (failures >= 5) stopped = true; // 短时间内屡次失败：本次远程不再尝试，一直用原画面
+        if (failures >= 5) gaveUp = true; // 短时间内屡次失败：本次远程不再尝试低延迟解码，原画面照常显示
     }
     function ensureDecoder(codec) {
         if (decoder && configured === codec) return true;
@@ -161,7 +162,7 @@ export function attachFastRender(receiver) {
         try {
             decoder = new VideoDecoder({
                 output: (frame) => {
-                    if (stopped) return frame.close();
+                    if (stopped || gaveUp) return frame.close();
                     lastFast = performance.now();
                     debug.decoded += 1;
                     if (++goodStreak > 600) failures = 0; // 持续正常一段时间：清掉偶发错误的累计
@@ -186,7 +187,7 @@ export function attachFastRender(receiver) {
             debug.frames += 1;
             if (type === 'key') debug.keys += 1;
             // 先复制数据再转交原链路（转交后数据可能被移走）
-            const copy = !stopped && (type === 'key' || !needKey) ? new Uint8Array(frame.data).slice() : null;
+            const copy = !stopped && !gaveUp && (type === 'key' || !needKey) ? new Uint8Array(frame.data).slice() : null;
             const codec = copy ? codecOf(frame) : '';
             controller.enqueue(frame);
             if (!copy || !codec || !ensureDecoder(codec)) return;
@@ -227,7 +228,7 @@ export function attachFastRender(receiver) {
         while (!stopped && nativeReader === reader) {
             const { value, done } = await reader.read().catch(() => ({ done: true }));
             if (done) break;
-            if (performance.now() - lastFast > 250) {
+            if (gaveUp || performance.now() - lastFast > 250) {
                 debug.native += 1;
                 write(value);
             } else value.close();

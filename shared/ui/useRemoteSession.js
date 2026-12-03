@@ -106,6 +106,7 @@ export function useRemoteSession(options = {}) {
     let lastParams = null;
     const CURSOR_SHAPES = new Set(['default', 'text', 'wait', 'crosshair', 'nwse-resize', 'nesw-resize', 'ew-resize', 'ns-resize', 'move', 'not-allowed', 'pointer', 'progress', 'help', 'none']);
     let chatSeq = 0; // 聊天消息序号（只增不减）
+    let autoPrivacyDone = false; // 本窗口已自动开过隐私屏
     let disposed = false; // 用户已关闭：之后迟到的 connect 一律不执行
     let everConnected = false;
     let userClosed = false;
@@ -1280,7 +1281,10 @@ export function useRemoteSession(options = {}) {
                     if (message.type === 'session-ready') {
                         state.privacy = message.privacy === true;
                         // 自动隐私屏：连上 Windows 电脑（完全控制）后自动开启
-                        if (viewPrefs.autoPrivacy && !state.privacy && state.mode === 'full' && state.platform === 'win32') session.sendControl({ type: 'privacy', on: true });
+                        if (viewPrefs.autoPrivacy && !autoPrivacyDone && !options.monitor && !state.privacy && state.mode === 'full' && state.platform === 'win32') {
+                            autoPrivacyDone = true; // 只在首次连上时自动开（断线重连不覆盖用户手动关掉的选择）；屏幕墙不触发
+                            session.sendControl({ type: 'privacy', on: true });
+                        }
                         if (message.secure === true && !state.secureDesktop) notice('对方电脑正显示系统安全界面（UAC 确认框、锁屏等），远程看不到也操作不了，请让对方本人处理', 6000);
                         state.secureDesktop = message.secure === true;
                     }
@@ -1699,7 +1703,7 @@ export function useRemoteSession(options = {}) {
         let count = 0;
         for (const file of files || []) {
             if (!printable(file.name)) {
-                notice(`「${file.name}」不能远程打印（支持 PDF、Office、文本和图片）`, 5000);
+                notice(`「${file.name}」不能远程打印（支持 PDF、文本和图片；Office 文档请先另存为 PDF）`, 5000);
                 continue;
             }
             if (file.size > PRINT_MAX) {

@@ -2217,7 +2217,7 @@ function dragBall(event) {
                 <div class="row">
                     <button class="btn primary sm grow" :disabled="viewOnly" @click="pickFiles">{{ tr('发送文件') }}</button>
                     <button v-if="!touch" class="btn sm grow" :disabled="viewOnly" @click="pickFolder">{{ tr('发送文件夹') }}</button>
-                    <button v-if="remote.printFiles" class="btn sm grow" :disabled="viewOnly" :title="tr('选择文件，直接用对方电脑的默认打印机打印（支持 PDF、Office、文本和图片）')" @click="printInput?.click()">{{ tr('远程打印') }}</button>
+                    <button v-if="remote.printFiles" class="btn sm grow" :disabled="viewOnly" :title="tr('选择文件，直接用对方电脑的默认打印机打印（支持 PDF、文本和图片；Office 文档请先另存为 PDF）')" @click="printInput?.click()">{{ tr('远程打印') }}</button>
                 </div>
                 <div class="hint pad">{{ viewOnly ? tr('仅查看模式下不能发送文件，对方仍可发文件给你') : touch ? tr('对方发来的文件会自动下载到本机') : tr('也可以直接把文件拖到画面上；对方发来的文件会保存到下载目录') }}</div>
                 <div v-for="t in visibleTransfers" :key="t.id" class="xfer">

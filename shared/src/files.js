@@ -17,7 +17,8 @@ export const CLIPBOARD_IMAGE_MAX = 20 * 1024 * 1024;
 const PURPOSES = new Set(['clipboard', 'clipboard-files', 'print']);
 export const PRINT_MAX = 200 * 1024 * 1024; // 远程打印的单个文件上限
 /** 远程打印支持的文件类型（交给系统默认程序打印；可执行文件、脚本一律不收） */
-export const PRINT_TYPES = ['pdf', 'txt', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'wps', 'et', 'dps', 'rtf', 'odt', 'ods', 'odp', 'csv', 'jpg', 'jpeg', 'png', 'bmp', 'gif', 'tif', 'tiff'];
+// 只收 PDF、文本、图片：Office 文档打印时会被 Word / Excel 打开，可能执行宏，越过“只有传文件权限”的边界（请先另存为 PDF）
+export const PRINT_TYPES = ['pdf', 'txt', 'jpg', 'jpeg', 'png', 'bmp', 'gif', 'tif', 'tiff'];
 export const printable = (name) => PRINT_TYPES.includes(String(name).split('.').pop().toLowerCase());
 export const CLIPBOARD_FILES_MAX = 100; // 一次最多同步的文件数
 export const CLIPBOARD_FILE_MAX = 2 * 1024 * 1024 * 1024; // 单个剪贴板文件上限
@@ -413,6 +414,7 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
                     if (t.settled || !t.held) return;
                     t.held = false;
                     applyHold(t);
+                    sendControl({ type: 'file-hold', id, on: false }); // 确认晚到时对方可能已经停发：明确告诉它继续，两端状态一致
                     update(t, { error: '对方版本较旧，不支持暂停接收（请对方更新 uRemote）' });
                 }, HOLD_ACK_MS);
             }

@@ -674,6 +674,7 @@ let cursorTimer = null;
 let cursorShapeLast = '';
 let cursorHideAt = 0;
 let lastRemoteMoveAt = 0;
+let cursorShapeErrors = 0;
 /** 所有完全控制的会话都要求本机绘制时才隐藏（还有旧版控制端在看时不隐藏，否则它那边就看不到光标了） */
 function wantsHiddenCursor() {
     const active = [...sessions.values()].filter((e) => e.session.mode); // 已开始的会话（含仅查看、演示观众：它们看画面里的光标）
@@ -725,7 +726,12 @@ function pollCursorShape() {
     let shape;
     try {
         shape = svc.native.cursorShape();
+        cursorShapeErrors = 0;
     } catch {
+        if (++cursorShapeErrors >= 3 && cursorTimer) {
+            clearInterval(cursorTimer); // 助手不可用：别每 60ms 同步卡一次界面
+            cursorTimer = null;
+        }
         return;
     }
     if (shape === cursorShapeLast) return;
@@ -1401,7 +1407,11 @@ function printSink(entry, { name, size }) {
         write: (data) => svc.files.write(token, data),
         async finish() {
             const saved = svc.files.finish(token);
-            await svc.ops.print(saved);
+            try {
+                await svc.ops.print(saved);
+            } finally {
+                setTimeout(() => svc.ops.removeTemp?.(saved), 10 * 60 * 1000); // 打印程序读完后删掉（立即删会让还在读文件的打印程序出错）
+            }
             notify(`${entry.caller?.name || '对方'}发来的「${name}」已交给默认打印机`);
             return { printed: true };
         },
