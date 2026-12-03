@@ -6,13 +6,15 @@ import { ref, shallowRef, computed, watch, onMounted, nextTick } from 'vue';
 import RemoteView from '@uremote/shared/ui/RemoteView.vue';
 import { useRemoteSession } from '@uremote/shared/ui/useRemoteSession.js';
 import NetCheck from '@uremote/shared/ui/NetCheck.vue';
+import ScreenHelp from './ScreenHelp.vue';
 import { applyAppearance, STYLES, ACCENTS, RADIUS_MAX } from '@uremote/shared/theme';
 import { t, locale, setLocale } from '@uremote/shared/i18n';
 import { normalizeDeviceCode, formatDeviceCode, parseCredentials } from '@uremote/shared/identity';
 import { store, touchRecent, removeRecent, renameRecent, thumbs, saveThumb, signalUrl, DEFAULT_SIGNAL_URL, webIdentity, webDeviceName, toggleFav, hasSavedPassword, savePassword, loadPassword, forgetPassword, forgetAllPasswords } from './store.js';
 import { bindPush, pushInfo, boundDevices, unbindPush } from './push.js';
 
-const view = ref('home'); // home | session | settings
+const view = ref('home'); // home | session | settings | help
+const canHelpShare = !('ontouchstart' in window) && Boolean(navigator.mediaDevices?.getDisplayMedia); // 网页求助：电脑浏览器才能共享屏幕
 const code = ref('');
 const password = ref('');
 const step = ref('code'); // 极简风格：先输设备码再输密码
@@ -319,6 +321,7 @@ function fullscreen() {
 <template>
     <RemoteView v-if="view === 'session' && remote" :remote="remote" :style="applied.style" :touch="touch" :fit="store.ctlFit" :show-stats="store.ctlStats" :auto-clipboard="store.ctlClipboard && !touch" :title="t('正在连接')" @close="leave" @fullscreen="fullscreen" @thumb="(img) => remote?.state.stage === 'connected' && lastCode && saveThumb(lastCode, img)" />
 
+    <ScreenHelp v-else-if="view === 'help'" @close="view = 'home'" />
     <main v-else-if="view === 'settings'" class="page">
         <header class="bar"><button class="btn ghost sm back-btn" @click="view = 'home'"><Icon name="chevron-left" size="16" />{{ t('返回') }}</button><b>{{ t('设置') }}</b></header>
         <section class="card">
@@ -491,6 +494,7 @@ function fullscreen() {
             </ol>
             <p class="hint">{{ t('经常远程自己的电脑？在插件“设置 → 被控与安全”里开启无人值守，用固定密码直接连，不用每次确认。') }}</p>
         </section>
+        <button v-if="canHelpShare" class="btn ghost block help-entry" @click="view = 'help'">{{ t('需要别人帮忙？让对方看我的屏幕（本机不用装软件）') }}</button>
         <p class="foot hint">{{ t('画面与操作端到端加密。没有安装任何软件，关闭页面即结束。') }}</p>
     </main>
     <!-- 手机提醒绑定（覆盖在任何页面上方，不参与上面的页面切换） -->
