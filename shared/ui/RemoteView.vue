@@ -678,6 +678,15 @@ function closeAppWindow(entry, closeWin = true) {
         }
     }
 }
+// 列出窗口：2.5 秒还没有结果就说明原因（对方是旧版本，或屏幕上没有程序窗口）
+const winAskEmpty = ref(false);
+let winAskTimer = null;
+function askWinRects() {
+    winAskEmpty.value = false;
+    props.remote.requestWinRects?.();
+    clearTimeout(winAskTimer);
+    winAskTimer = setTimeout(() => (winAskEmpty.value = !state.value.winRects?.length), 2500);
+}
 function closeAllAppWindows() {
     for (const e of [...appWins.value]) closeAppWindow(e);
 }
@@ -2340,8 +2349,9 @@ function dragBall(event) {
                 </template>
                 </template>
                 <template v-if="panel === 'view' && canAppWins">
-                    <div class="row"><span class="panel-title grow">{{ tr('超级桌面') }}</span><button class="btn soft sm" @click="remote.requestWinRects?.()">{{ state.winRects?.length ? tr('刷新') : tr('列出程序窗口') }}</button></div>
+                    <div class="row"><span class="panel-title grow">{{ tr('超级桌面') }}</span><button class="btn soft sm" @click="askWinRects">{{ state.winRects?.length ? tr('刷新') : tr('列出程序窗口') }}</button></div>
                     <p class="hint">{{ tr('把对方的某个程序单独开成本机窗口，像本机程序一样摆放和操作（不增加流量）') }}</p>
+                    <p v-if="winAskEmpty && !state.winRects?.length" class="hint">{{ tr('没有找到可单独打开的窗口：对方需要更新到最新版 uRemote，或对方当前屏幕上没有打开的程序窗口') }}</p>
                     <div v-if="state.winRects?.length" class="win-list">
                         <button v-for="w in state.winRects" :key="w.id" class="win-item" :class="{ on: appWins.some((x) => x.id === w.id) }" :title="w.name" @click="appWins.some((x) => x.id === w.id) ? closeAppWindow(appWins.find((x) => x.id === w.id)) : openAppWindow(w)">
                             <span class="win-ico">{{ winInitial(w.name) }}</span><span class="ellipsis grow">{{ w.name }}</span><small>{{ appWins.some((x) => x.id === w.id) ? tr('关闭') : tr('单独打开') }}</small>

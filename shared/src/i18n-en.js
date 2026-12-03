@@ -1945,5 +1945,8 @@ export default {
     '{a}发来 {b} 个文件，已保存到接收文件夹': '{a} sent {b} files; saved to the receive folder',
     '全部取消': 'Cancel all',
     '取消所有排队和正在传的文件（含正在进行的文件夹任务）': 'Cancel all queued and active transfers (including folder jobs in progress)',
-    '已全部取消': 'All canceled'
+    '已全部取消': 'All canceled',
+    '没有找到可单独打开的窗口：对方需要更新到最新版 uRemote，或对方当前屏幕上没有打开的程序窗口': 'No app windows found: the other side needs the latest uRemote, or no app windows are open on its current screen',
+    '保存失败：本机数据文件被占用，请稍后再试': 'Save failed: the local data file is in use; try again later',
+    '这台电脑的部分设置没能保存（文件被占用），重启后可能恢复原样': 'Some settings on this computer could not be saved (file in use) and may revert after restart'
 };

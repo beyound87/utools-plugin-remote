@@ -32,6 +32,9 @@ export function customIceServers() {
 // 只属于这台电脑的设置（设备名、接收目录）：存在本机，不随账号同步（否则换电脑后接收目录无效、两台电脑同名）
 const LOCAL_FILE = 'local-settings.json';
 const LOCAL_FIELDS = ['deviceName', 'receiveDir'];
+// 本机的被控安全策略：以本机为准（家里电脑设的 IP 白名单、只允许信任设备等，不能同步过去把公司电脑锁住或放开）。
+// 仍同时写进同步存储：旧版本插件只认同步存储，删掉会让旧版本回到默认值（反而放开限制）
+const LOCAL_POLICY = ['ipAllow', 'trustedOnly', 'allowOthers', 'unattendedHours', 'lanDirect', 'approveAll', 'recordIncoming'];
 let lastLocal = null; // 上次成功读到的本机设置
 function readLocal() {
     try {
@@ -49,6 +52,8 @@ function load() {
     const own = readLocal();
     // 首次升级：沿用原来同步存储里的值（接收目录只在本机确实存在时沿用）
     const stored = { ...synced, ...(own || { deviceName: synced.deviceName, receiveDir: synced.receiveDir && svc?.browse?.isDir?.(synced.receiveDir) ? synced.receiveDir : '' }) };
+    // 本机策略：本机文件里有就用本机的；升级后第一次（本机文件里还没有）沿用同步存储里的值
+    for (const k of LOCAL_POLICY) stored[k] = own && k in own ? own[k] : synced[k];
     return {
         appearance: sanitizeAppearance(stored.appearance),
         deviceName: typeof stored.deviceName === 'string' ? stored.deviceName.slice(0, 40) : '',
@@ -171,27 +176,44 @@ export function displayName() {
 
 let timer = null;
 let applyingPull = false;
+let localWriteWarned = false;
+let pendingSave = null;
+/** 设置保存失败时的提示（主界面注册） */
+let settingsWarn = null;
+export function onSettingsWarn(fn) {
+    settingsWarn = fn;
+}
 watch(
     settings,
     () => {
         if (applyingPull) return void (applyingPull = false); // 刚从其他电脑同步过来：不写回（否则两台电脑来回同步）
         clearTimeout(timer);
-        timer = setTimeout(() => {
+        timer = setTimeout((pendingSave = () => {
             const all = JSON.parse(JSON.stringify(settings));
             const own = {};
             for (const k of LOCAL_FIELDS) (own[k] = all[k]), delete all[k];
+            for (const k of LOCAL_POLICY) own[k] = all[k]; // 同步存储里也保留一份（给旧版本用），本机以本地文件为准
             db.set(KEY, all);
             lastSyncedRaw = JSON.stringify(db.get(KEY) || {});
             timer = null;
             try {
                 local.write(LOCAL_FILE, own);
+                localWriteWarned = false;
             } catch {
-                /* 写不进去：本次运行内仍有效 */
+                // 写不进去（被杀毒软件占用等）：本次运行内仍有效，提示一次
+                if (!localWriteWarned) settingsWarn?.('这台电脑的部分设置没能保存（文件被占用），重启后可能恢复原样');
+                localWriteWarned = true;
             }
-        }, 200);
+        }), 200);
     },
     { deep: true }
 );
+// 插件窗口马上关闭：200 毫秒的合并保存来不及执行，立即存
+globalThis.addEventListener?.('pagehide', () => {
+    if (!timer) return;
+    clearTimeout(timer);
+    pendingSave?.();
+});
 // 其他电脑改了设置并同步过来：重新读取（本机专属的设备名、接收目录不受影响）
 let lastSyncedRaw = JSON.stringify(db.get(KEY) || {});
 onDbPull(() => {

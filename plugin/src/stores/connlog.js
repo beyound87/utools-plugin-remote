@@ -13,8 +13,13 @@ function load() {
     let data = {};
     try {
         data = local.read(FILE) || {};
-    } catch {
-        loadFailed = true;
+    } catch (error) {
+        // 已损坏（读得到但不是有效数据）：只能从空白开始，但要能继续保存；被占用（杀毒软件等）：先不写回，稍后重读
+        if (/已损坏/.test(error?.message || '')) data = {};
+        else {
+            loadFailed = true;
+            setTimeout(retryLoad, 3000);
+        }
     }
     const clean = (list) => (Array.isArray(list) ? list.filter((item) => item && isDeviceCode(item.code)).slice(0, MAX_LIST) : []);
     return {
@@ -27,6 +32,18 @@ function load() {
 }
 
 export const connlog = reactive(load());
+/** 启动时文件被占用：重读一次，把这段时间里新增的记录、信任、拉黑合并进去 */
+function retryLoad() {
+    loadFailed = false;
+    const disk = load();
+    if (loadFailed) return; // 仍被占用：load 里会再排一次
+    const merge = (a, b, key) => [...a, ...b.filter((x) => !a.some((y) => y[key] === x[key]))].slice(0, MAX_LIST);
+    connlog.log = [...connlog.log, ...disk.log].slice(0, MAX_LOG);
+    connlog.trusted = merge(connlog.trusted, disk.trusted, 'code');
+    connlog.blocked = merge(connlog.blocked, disk.blocked, 'code');
+    connlog.blockedIps = merge(connlog.blockedIps, disk.blockedIps, 'ip');
+    save();
+}
 
 function save() {
     if (loadFailed) return;

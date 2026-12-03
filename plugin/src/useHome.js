@@ -2,7 +2,7 @@
 import { ref, reactive, computed, watch, effectScope } from 'vue';
 import { renderSVG } from 'uqr';
 import { ut, svc, copyText, systemDark, WEB_URL } from '@/platform';
-import { settings, signalUrl, receiveDir, displayName, customIceServers } from '@/stores/settings';
+import { settings, signalUrl, receiveDir, displayName, customIceServers, onSettingsWarn } from '@/stores/settings';
 import { setMcpHost, applyMcp, onMcpResult, onMcpWindowClosed } from '@/engine/mcp';
 import { device, rotateTempPassword, getIdentity, codeSalt, createSwitchToken, revokeSwitchToken, createScanToken, revokeScanToken, scanUsed } from '@/stores/device';
 import { controlled, endAll, sendFilesToController, sendFolderToController, cancelTransfer, holdTransfer, clearTransfers, startBroadcast, stopBroadcast, restartControlled } from '@/engine/controlled';
@@ -23,6 +23,7 @@ export function showToast(text, type = 'info') {
     toast.type = type;
     toast.timer = setTimeout(() => (toast.text = ''), 2600);
 }
+onSettingsWarn((text) => showToast(text, 'error')); // 设置没能保存时提示
 
 const form = reactive({ code: '', password: '', pendingExtra: null });
 /** 预热远程窗口：看样子马上要连接时（选中设备、输入完设备码）提前在后台建好窗口，点连接后立即出现 */

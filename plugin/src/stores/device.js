@@ -84,17 +84,21 @@ export async function rotateTempPassword() {
 
 /** 设置或清除无人值守固定密码（只保存派生密钥，不保存明文） */
 export async function setFixedPassword(password) {
-    if (password == null) {
-        state.fixed = null;
-        device.unattended = false;
+    const before = state.fixed;
+    const next = password == null ? null : await (async () => {
+        const problem = checkFixedPassword(password);
+        if (problem) throw Object.assign(new Error(problem), { problem: true });
+        return createVerifier(password, 'fixed');
+    })().catch((e) => (e.problem ? e : Promise.reject(e)));
+    if (next instanceof Error) return next.message;
+    state.fixed = next;
+    try {
         persist();
-        return null;
+    } catch {
+        state.fixed = before; // 存不进去：还原，不让界面显示一个重启后就没了的密码
+        return '保存失败：本机数据文件被占用，请稍后再试';
     }
-    const problem = checkFixedPassword(password);
-    if (problem) return problem;
-    state.fixed = await createVerifier(password, 'fixed');
-    device.unattended = true;
-    persist();
+    device.unattended = Boolean(next);
     return null;
 }
 

@@ -26,6 +26,10 @@ function persist() {
     clearTimeout(timer);
     timer = setTimeout(() => {
         try {
+            // 超出本机文件上限（2MB）时从最旧的开始删
+            const total = () => Object.values(thumbs).reduce((n, v) => n + v.img.length + 64, 0);
+            const byAge = Object.keys(thumbs).sort((a, b) => thumbs[a].at - thumbs[b].at);
+            while (byAge.length && total() > 1800000) delete thumbs[byAge.shift()];
             local.write(FILE, { ...thumbs });
         } catch {
             /* 忽略 */
