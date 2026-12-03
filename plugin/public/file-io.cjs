@@ -217,11 +217,21 @@ function isNetworkPath(p) {
     return /^[\\/]{2}/.test(String(p || ''));
 }
 
+/** 建目录（已存在就跳过）：Windows 上对盘符根目录（D:\）调用 mkdir 会报 EPERM，接收目录选在根目录时必须先判断 */
+function ensureDir(p) {
+    try {
+        if (fs.statSync(p).isDirectory()) return;
+    } catch {
+        /* 不存在：下面创建 */
+    }
+    fs.mkdirSync(p, { recursive: true });
+}
+
 function checkDir(dir) {
     if (typeof dir !== 'string' || !dir || !path.isAbsolute(dir) || isNetworkPath(dir)) throw new Error('接收目录无效');
     const resolved = path.resolve(dir);
     assertWritable(resolved);
-    fs.mkdirSync(resolved, { recursive: true });
+    ensureDir(resolved);
     return resolved;
 }
 
@@ -253,7 +263,7 @@ function subDir(root, rel) {
     // 用相对路径判断是否仍在接收目录内（接收目录是 C:\ 或 / 这类根目录时也正确）
     const relPath = path.relative(path.resolve(root), target);
     if (relPath && (relPath === '..' || relPath.startsWith('..' + path.sep) || path.isAbsolute(relPath))) throw new Error('文件夹路径无效');
-    fs.mkdirSync(target, { recursive: true });
+    ensureDir(target);
     return target;
 }
 
