@@ -1,0 +1,26 @@
+name = "uremote-signal"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# 自定义域名：*.workers.dev 在国内被 DNS 污染，客户端默认走自定义域名；workers.dev 保留给海外/旧版本
+workers_dev = true
+routes = [{ pattern = "signal.richlyva.com", custom_domain = true }]
+
+# 每台设备一个 Durable Object，维持与该设备的 WebSocket（使用休眠 API 节省免费额度）
+[[durable_objects.bindings]]
+name = "DEVICE"
+class_name = "DeviceRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DeviceRoom"]
+
+# 机密（部署时用 `wrangler secret put` 写入，不进仓库）：
+#   TURN_KEY_ID / TURN_KEY_API_TOKEN  —— Cloudflare Realtime TURN
+#   VAPID_PRIVATE_JWK                 —— 手机提醒（Web Push）签名私钥（P-256 JWK），未配置时手机提醒不可用
+
+# 非机密配置：账户 ID（用于查询中继用量统计）
+[vars]
+CF_ACCOUNT_ID = "c7aa2f74121ef2f4c5326910f2a710d8"
+
+# 中继月度上限保护（960GB）还需要机密：CF_ANALYTICS_TOKEN（权限：Account Analytics 读取）

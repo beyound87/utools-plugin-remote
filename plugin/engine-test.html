@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <title>被控引擎集成测试（仅开发用，不参与构建）</title>
+    </head>
+    <body>
+        <script>
+            // 模拟 uTools 与 preload：只实现被控引擎用到的部分，并记录调用，供 scripts/engine-e2e.mjs 断言
+            (function () {
+                const mem = (store = new Map()) => ({ getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) });
+                const log = (window.engineLog = { input: [], notify: [], windows: [], closed: [], shellInput: [], awake: [], topology: [], sent: [], fsOps: [] });
+                const docs = new Map();
+                const display = { id: 1, bounds: { x: 0, y: 0, width: 1280, height: 720 }, workArea: { x: 0, y: 0, width: 1280, height: 680 }, scaleFactor: 1 };
+                let screens = 2;
+                window.utools = {
+                    dbStorage: mem(),
+                    dbCryptoStorage: mem(),
+                    db: { get: (id) => docs.get(id) || null, put: (d) => (docs.set(d._id, { ...d, _rev: '1' }), { ok: true }), remove: (d) => docs.delete(d._id || d), allDocs: () => [...docs.values()] },
+                    desktopCaptureSources: async (opt) => opt?.types?.includes('window') ? [{ id: 'window:1234:0', name: '记事本' }, { id: 'window:404:0', name: '已卡住的窗口' }] : Array.from({ length: screens }, (_, i) => ({ id: `screen:${i + 1}:0`, name: `Screen ${i + 1}`, display_id: String(i + 1) })),
+                    getAllDisplays: () => [display, { ...display, id: 2, bounds: { x: 1280, y: 0, width: 1280, height: 720 } }],
+                    getPrimaryDisplay: () => display,
+                    dipToScreenRect: (r) => r,
+                    showNotification: (t) => log.notify.push(t),
+                    isDarkColors: () => false,
+                    getAppVersion: () => '8.0.0',
+                    onDbPull: () => {},
+                    isMacOS: () => false,
+                    isLinux: () => false,
+                    getFeatures: () => [],
+                    setFeature: () => {},
+                    removeFeature: () => {}
+                };
+                const local = new Map();
+                let windowSeq = 0;
+                const handlers = new Map();
+                window.engineWindow = (page, message) => { const id = [...handlers.keys()].filter((k) => k.startsWith(page + '-')).pop(); handlers.get(id)?.(message); };
+                window.consentAnswer = { mode: 'full', perms: { input: true, clipboard: true, files: true, browse: true, audio: true, shell: true, tunnel: true }, delay: 150 };
+                const shells = new Map();
+                window.services = {
+                    platform: 'win32',
+                    version: 'test',
+                    local: { read: (n) => (local.has(n) ? JSON.parse(local.get(n)) : null), write: (n, v) => local.set(n, JSON.stringify(v)) },
+                    native: {
+                        supported: true,
+                        prepare: async () => {},
+                        input: (events) => log.input.push(...events),
+                        inputDesktop: () => window.mockDesktop || 'Default',
+                        text: () => {},
+                        lock: () => {},
+                        focusWindow: (h) => ((log.focused = log.focused || []).push(h), h !== 404),
+                        clipboardSeq: () => -1,
+                        clipboardFiles: () => [],
+                        keepAwake: (on) => (log.awake.push(on), true),
+                        windowRect: () => null,
+                        displayModes: () => ({ device: '\\\\.\\DISPLAY1', w: 1280, h: 720, modes: [{ w: 1280, h: 720 }, { w: 1024, h: 768 }] }),
+                        setResolution: () => true,
+                        resetResolution: () => true,
+                        displayTopology: (mode) => {
+                            log.topology.push(mode);
+                            screens = mode === 'clone' ? 1 : 2;
+                            return true;
+                        },
+                        wallpaper: () => '',
+                        setWallpaper: () => true
+                    },
+                    windows: {
+                        open(page, options, init, onMessage) {
+                            const id = `${page}-${++windowSeq}`;
+                            handlers.set(id, onMessage || (() => {}));
+                            log.windows.push({ id, page, contentProtection: Boolean(options?.contentProtection) });
+                            if (page === 'consent') {
+                                const answer = window.consentAnswer;
+                                if (answer.delay >= 0) setTimeout(() => handlers.get(id)?.({ type: 'result', data: answer }), answer.delay);
+                            }
+                            return id;
+                        },
+                        send: (id, message) => (log.sent.push({ id, message }), true),
+                        close: (id) => (log.closed.push(id), handlers.delete(id)),
+                        isOpen: (id) => handlers.has(id),
+                        resize: () => true,
+                        focus: () => {}
+                    },
+                    clipboard: { read: () => '', write: () => {}, readImage: () => null, hasImageOnly: () => false },
+                    files: { defaultDir: () => 'C:\\tmp', clipTempDir: () => 'C:\\tmp\\clip', openSink: () => ({ token: 1, offset: 0 }), write: () => {}, finish: () => 'C:\\tmp\\f', abort: () => {} },
+                    ops: {
+                        kinds: () => [{ id: 'powershell', name: 'PowerShell' }],
+                        openShell(kind, onData, onExit) {
+                            const id = `sh${shells.size + 1}`;
+                            shells.set(id, { onData, onExit });
+                            setTimeout(() => onData('PS> '), 20);
+                            return id;
+                        },
+                        writeShell: (id, text) => (log.shellInput.push(text), shells.get(id)?.onData(`echo ${text}`), true),
+                        closeShell: (id) => {
+                            const s = shells.get(id);
+                            shells.delete(id);
+                            s?.onExit(null);
+                        },
+                        closeAllShells: () => {},
+                        list: async () => [{ pid: 4321, name: 'notepad', mem: 1000, cpu: 1, title: '' }],
+                        kill: async () => true,
+                        launchApps: () => ['taskmgr', 'cmd'],
+                        launch: (app) => {
+                            if (!['taskmgr', 'cmd'].includes(app)) throw new Error('不支持打开这个程序');
+                            (log.launched = log.launched || []).push(app);
+                            return true;
+                        }
+                    },
+                    system: { info: () => ({ hostname: 'ENGINE-TEST', memTotal: 8e9 }) },
+                    browse: {
+                        roots: () => [{ name: '桌面', path: 'C:\\Users\\t\\Desktop', kind: 'place' }],
+                        canRead: (p) => !/[\\/]\.ssh([\\/]|$)/i.test(p),
+                        list: (p) => ({ path: p, parent: 'C:\\Users\\t', sep: '\\', total: 1, offset: 0, entries: [{ name: 'a.txt', dir: false, size: 3, mtime: 1 }] }),
+                        mkdir: (p, n) => (log.fsOps.push(['mkdir', p, n]), p + '\\' + n),
+                        rename: (p, n, next) => (log.fsOps.push(['rename', p, n, next]), p + '\\' + next),
+                        trash: async (p, n) => {
+                            log.fsOps.push(['trash', p, n]);
+                            if (n === 'locked.txt') throw new Error('文件被占用');
+                        }
+                    },
+                    power: () => 15,
+                    upnp: { map: async () => null, unmap: async () => {}, status: async () => ({ usable: false, reason: '测试' }) }
+                };
+                window.engineShells = shells;
+                // 屏幕采集：用画布代替真实桌面
+                const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+                navigator.mediaDevices.getUserMedia = async (c) => {
+                    if (c?.video?.mandatory?.chromeMediaSource === 'desktop') {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = 640;
+                        canvas.height = 360;
+                        const g = canvas.getContext('2d');
+                        let n = 0;
+                        setInterval(() => ((g.fillStyle = `hsl(${n++ % 360},70%,50%)`), g.fillRect(0, 0, 640, 360)), 50);
+                        return canvas.captureStream(15);
+                    }
+                    return real(c);
+                };
+            })();
+        </script>
+        <script type="module">
+            import { loadDevice, device, createSwitchToken, createScanToken } from '/src/stores/device.js';
+            import { startControlled, controlled, setPaused, endAll } from '/src/engine/controlled.js';
+            import { settings } from '/src/stores/settings.js';
+            settings.notifyControlled = true;
+            await loadDevice();
+            startControlled();
+            window.engine = { device, controlled, setPaused, endAll, settings, createSwitchToken, createScanToken };
+            const wait = Date.now();
+            while (!device.online && Date.now() - wait < 8000) await new Promise((r) => setTimeout(r, 100));
+            window.engineReady = { code: device.code, password: device.tempPassword, online: device.online };
+        </script>
+    </body>
+</html>

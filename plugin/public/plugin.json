@@ -1,0 +1,63 @@
+{
+    "$schema": "https://www.u-tools.cn/schema/plugin.json",
+    "pluginName": "uRemote远程控制",
+    "description": "轻量远程控制：设备码一键连接，直连优先、局域网加速；文件与文件夹传输、剪贴板同步、多屏与超级屏、语音、白板标注，手机浏览器也能控制电脑。",
+    "version": "0.5.23",
+    "main": "index.html",
+    "logo": "logo.png",
+    "preload": "preload.js",
+    "pluginSetting": {
+        "height": 560
+    },
+    "features": [
+        {
+            "code": "remote",
+            "cmds": [
+                "远程控制",
+                "远程",
+                "uRemote",
+                "remote",
+                "远程协助"
+            ],
+            "explain": "uRemote 远程控制：连接与管理设备"
+        },
+        {
+            "code": "demo",
+            "explain": "一对多演示：把本机屏幕同时给多人看",
+            "cmds": [
+                "远程演示",
+                "屏幕演示",
+                "一对多演示"
+            ]
+        },
+        {
+            "code": "wall",
+            "explain": "屏幕墙：同时查看多台我的设备",
+            "cmds": [
+                "屏幕墙",
+                "多屏监控"
+            ]
+        },
+        {
+            "code": "scan",
+            "explain": "扫码连接：手机扫码远程本机",
+            "cmds": [
+                "扫码远程",
+                "远程二维码"
+            ]
+        },
+        {
+            "code": "connect-code",
+            "explain": "输入 9 位设备码直接远程连接",
+            "cmds": [
+                {
+                    "type": "regex",
+                    "label": "uRemote 远程连接",
+                    "match": "/^\\s*\\d{3}[\\s-]?\\d{3}[\\s-]?\\d{3}\\s*$/",
+                    "minLength": 9,
+                    "maxLength": 15
+                }
+            ]
+        }
+    ]
+}

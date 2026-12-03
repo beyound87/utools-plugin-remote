@@ -1,0 +1,14 @@
+{
+    "name": "uremote-web",
+    "compatibility_date": "2026-11-27",
+    // *.workers.dev 在国内被 DNS 污染，对外使用自定义域名
+    "workers_dev": true,
+    "routes": [{ "pattern": "remote.richlyva.com", "custom_domain": true }],
+    "main": "./worker.js",
+    "assets": {
+        "directory": "./dist",
+        "binding": "ASSETS",
+        "run_worker_first": true,
+        "not_found_handling": "single-page-application"
+    }
+}

@@ -1,0 +1,17 @@
+{
+    "name": "@uremote/worker",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "description": "uRemote 信令服务（Cloudflare Workers + Durable Objects）：牵线与中继凭证发放，不经手画面",
+    "scripts": {
+        "dev": "wrangler dev",
+        "deploy": "wrangler deploy"
+    },
+    "dependencies": {
+        "@uremote/shared": "*"
+    },
+    "devDependencies": {
+        "wrangler": "^4.0.0"
+    }
+}

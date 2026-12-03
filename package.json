@@ -1,0 +1,23 @@
+{
+    "name": "uremote",
+    "version": "0.5.23",
+    "description": "uRemote 远程控制：uTools 轻量远程控制插件，附 PWA 网页控制端与 Cloudflare 信令服务",
+    "private": true,
+    "type": "module",
+    "license": "MIT",
+    "workspaces": [
+        "shared",
+        "plugin",
+        "web",
+        "worker"
+    ],
+    "scripts": {
+        "build": "npm run build -w plugin && npm run build -w web",
+        "test": "node --test shared/test/",
+        "check": "node scripts/check.mjs",
+        "package:release": "node scripts/package-release.mjs",
+        "dev:plugin": "npm run dev -w plugin",
+        "dev:web": "npm run dev -w web",
+        "dev:worker": "npm run dev -w worker"
+    }
+}

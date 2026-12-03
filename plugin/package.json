@@ -1,0 +1,19 @@
+{
+    "name": "@uremote/plugin",
+    "version": "0.5.23",
+    "private": true,
+    "description": "uRemote 远程控制 uTools 插件",
+    "scripts": {
+        "dev": "vite",
+        "build": "vite build"
+    },
+    "dependencies": {
+        "@uremote/shared": "*",
+        "uqr": "^0.1.3",
+        "vue": "^3.5.13"
+    },
+    "devDependencies": {
+        "@vitejs/plugin-vue": "^5.2.0",
+        "vite": "^6.0.0"
+    }
+}

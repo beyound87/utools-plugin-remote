@@ -1,0 +1,13 @@
+{
+    "name": "@uremote/shared",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "description": "uRemote 核心库：协议、会话、身份与密码验证、文件传输、授权计算、外观与共享界面（插件、网页端、信令服务共用）",
+    "exports": {
+        ".": "./src/index.js",
+        "./styles/*": "./styles/*",
+        "./ui/*": "./ui/*",
+        "./*": "./src/*.js"
+    }
+}
