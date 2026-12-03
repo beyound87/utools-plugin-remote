@@ -25,7 +25,8 @@ const DEFAULTS = {
     autoPrivacy: false, // 连上 Windows 电脑后自动开启隐私屏（对方本机屏幕变黑，旁人看不到你的操作；参考 UU 防窥模式）
     followScreen: true, // 对方鼠标移到另一块屏时画面自动跟过去
     followFocus: false, // 对方切换前台窗口到另一块屏时画面跟过去
-    splitScreens: true, // 对方有多块屏时每块屏单独一个窗口（参考 UU 远程默认）
+    splitScreens: false, // 对方有多块屏时每块屏单独一个窗口：默认关（先只看主屏），用户在“画面”里打开后才记住
+    splitChosen: false, // 用户自己设置过“每块屏单独窗口”（旧版默认开着存下的 true 不算数）
     autoFitRes: false, // 对方分辨率跟随远程窗口大小（Windows，会员）
     micId: '', // 语音通话用的麦克风（空 = 系统默认）
     wheelSpeed: 1, // 滚轮速度倍数
@@ -84,7 +85,8 @@ function load() {
         out.sharpen = saved.sharpen === true;
         out.followScreen = saved.followScreen !== false;
         out.followFocus = saved.followFocus === true;
-        out.splitScreens = saved.splitScreens !== false;
+        out.splitChosen = saved.splitChosen === true;
+        out.splitScreens = out.splitChosen && saved.splitScreens === true; // 旧版默认开、并非用户选择：改为默认只看主屏
         out.autoFitRes = saved.autoFitRes === true;
         out.touchWheel = saved.touchWheel !== false;
         out.snippets = Array.isArray(saved.snippets) ? saved.snippets.filter((t) => typeof t === 'string' && t && t.length <= 500).slice(0, 20) : [];

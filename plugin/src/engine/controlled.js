@@ -447,6 +447,12 @@ function focusScreen() {
     return { handle: r.handle, id };
 }
 
+/** 没指定屏幕时用哪块：主屏（第一块不一定是主屏） */
+function defaultSource(sources) {
+    const primaryId = ut.getPrimaryDisplay?.()?.id;
+    return sources.find((s) => primaryId != null && displayFor(s)?.id === primaryId) || sources[0];
+}
+
 async function listScreens() {
     const sources = await screenSources();
     const list = sources.map((source, index) => {
@@ -634,7 +640,7 @@ async function capture(screenId, self = null) {
         });
         return { track: stream.getVideoTracks()[0], screenId };
     }
-    const source = sources.find((s) => s.id === screenId) || sources[0];
+    const source = sources.find((s) => s.id === screenId) || defaultSource(sources);
     if (!source) throw new Error('没有可采集的屏幕');
     const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
@@ -663,7 +669,7 @@ async function physicalRect(screenId) {
         return rects.length ? unionRect(rects) : null;
     }
     if (windowHandle(screenId)) return windowSupported() ? svc.native.windowRect(windowHandle(screenId)) : null;
-    const source = sources.find((s) => s.id === screenId) || sources[0];
+    const source = sources.find((s) => s.id === screenId) || defaultSource(sources);
     const display = source && displayFor(source);
     if (!display) return null;
     return displayRect(display);

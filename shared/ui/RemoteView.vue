@@ -719,6 +719,7 @@ function stopSplit() {
 watch(splitOn, (on) => props.remote.setPopupsOpen?.(on)); // 分屏时主窗口最小化也不暂停画面
 function toggleSplit(on) {
     viewPrefs.splitScreens = on;
+    viewPrefs.splitChosen = true;
     if (on) return void startSplit();
     const main = splitMain.value?.id;
     stopSplit();
