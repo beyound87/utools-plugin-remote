@@ -262,7 +262,13 @@ function onDrop(event) {
         } catch {
             /* 忽略 */
         }
-    } else if (props.acceptOsFiles && event.dataTransfer.files?.length) emit('drop-files', event.dataTransfer.files);
+    } else if (props.acceptOsFiles && event.dataTransfer.files?.length) {
+        // 从系统拖进来的文件夹在这里只是个空壳（0 字节或读不出）：只传文件，文件夹提示改用左栏上传
+        const items = [...(event.dataTransfer.items || [])].filter((i) => i.kind === 'file');
+        const folders = items.filter((i) => i.webkitGetAsEntry?.()?.isDirectory).length;
+        const files = items.length ? items.filter((i) => !i.webkitGetAsEntry?.()?.isDirectory).map((i) => i.getAsFile()).filter(Boolean) : [...event.dataTransfer.files];
+        emit('drop-files', files, folders);
+    }
 }
 
 // ---------- 显示 ----------

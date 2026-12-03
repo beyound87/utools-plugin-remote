@@ -217,9 +217,7 @@ function rename(parent, name, next, guard = null) {
     if (!fs.existsSync(from)) throw new Error('文件不存在');
     if (fs.existsSync(to)) {
         // 只改大小写（Windows / macOS 不区分大小写）时目标就是源文件本身；否则是另一个文件，拒绝覆盖
-        const a = fs.statSync(from);
-        const b = fs.statSync(to);
-        if (a.ino !== b.ino || a.dev !== b.dev) throw new Error('已有同名文件');
+        if (process.platform === 'linux' || from.toLowerCase() !== to.toLowerCase()) throw new Error('已有同名文件'); // 不用 ino 判断：Windows、FAT 与网络盘上的 ino 不可靠，会误把两个文件当成同一个而覆盖
     }
     fs.renameSync(from, to);
     return to;
@@ -242,4 +240,4 @@ async function trash(parent, name, guard = null) {
     throw new Error('当前环境不支持移到回收站');
 }
 
-module.exports = { roots, list, isDir, mkdir, rename, trash, PAGE, walk, walkAll, walkAllAsync };
+module.exports = require('./fs-errors.cjs').wrapFriendly({ roots, list, isDir, mkdir, rename, trash, PAGE, walk, walkAll, walkAllAsync }); // 系统报错统一转成中文

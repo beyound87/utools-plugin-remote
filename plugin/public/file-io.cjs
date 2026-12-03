@@ -4,6 +4,7 @@
 // 接收：只写入调用方给定的目录，文件名去除路径与非法字符；先写 .uremote-part 临时文件，收齐后改名，失败删除。
 // 发送：按偏移分块读取，不把整个文件读进内存。
 const fs = require('fs');
+const { friendlyFsError, wrapFriendly } = require('./fs-errors.cjs');
 const path = require('path');
 
 const PART_SUFFIX = '.uremote-part';
@@ -22,15 +23,15 @@ function cleanName(name) {
     value = value.replace(/[\u0000-\u001f<>:"|?*]/g, '_').replace(/[. ]+$/, '').trim();
     if (/^\.+$/.test(value)) value = '_'; // 只拦 . 和 ..；.env、.gitignore 这类正常文件名保留（危险的点文件由写入保护拦截）
     if (/^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(value)) value = `_${value}`;
-    // 长度上限：200 个字符且 UTF-8 不超过 240 字节（Linux / macOS 文件名上限 255 字节，中文一个字占 3 字节）；按完整字符截断，不劈开 emoji
-    if (value.length > MAX_NAME || new TextEncoder().encode(value).length > 240) {
+    // 长度上限：200 个字符且 UTF-8 不超过 200 字节（还要留出接收时临时文件后缀的位置）（Linux / macOS 文件名上限 255 字节，中文一个字占 3 字节）；按完整字符截断，不劈开 emoji
+    if (value.length > MAX_NAME || new TextEncoder().encode(value).length > 200) {
         const dot = value.lastIndexOf('.');
         const ext = dot > 0 && value.length - dot <= 16 ? value.slice(dot) : '';
         let base = '';
         let bytes = new TextEncoder().encode(ext).length;
         for (const ch of value.slice(0, value.length - ext.length)) {
             const b = new TextEncoder().encode(ch).length;
-            if (bytes + b > 240 || base.length + ch.length + ext.length > MAX_NAME) break;
+            if (bytes + b > 200 || base.length + ch.length + ext.length > MAX_NAME) break;
             base += ch;
             bytes += b;
         }
@@ -335,7 +336,7 @@ function findResumable(folder, name, size, key) {
     return null;
 }
 
-const fileIo = {
+const fileIo = wrapFriendly({
     /**
      * 开始接收一个文件，返回 { token, offset }（offset > 0 表示从断点续传）。
      * @param {string} rel 文件夹传输时的相对子目录
@@ -389,7 +390,7 @@ const fileIo = {
             }
         } catch (error) {
             if (error?.code === 'ENOSPC') throw new Error('接收方磁盘空间不足');
-            throw error;
+            throw friendlyFsError(error);
         }
         sink.position += data.length;
         sink.written += data.length;
@@ -408,8 +409,27 @@ const fileIo = {
         }
         // 接收期间可能出现了同名文件
         try {
-            const target = !sink.replace && fs.existsSync(sink.target) ? uniquePath(sink.root, path.basename(sink.target)) : sink.target;
-            fs.renameSync(sink.temp, target);
+            let target = !sink.replace && fs.existsSync(sink.target) ? uniquePath(sink.root, path.basename(sink.target)) : sink.target;
+            const busy = (e) => ['EPERM', 'EBUSY', 'EACCES'].includes(e?.code);
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    fs.renameSync(sink.temp, target);
+                    break;
+                } catch (e) {
+                    // 杀毒软件、索引服务刚好在扫描刚写完的文件：稍等再试
+                    if (busy(e) && attempt < 5) {
+                        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100 + attempt * 100);
+                        continue;
+                    }
+                    // 覆盖时目标文件被占用 / 只读：另存为新名字，不丢已收到的文件
+                    if (busy(e) && sink.replace && target === sink.target) {
+                        target = uniquePath(sink.root, path.basename(sink.target));
+                        attempt = 0;
+                        continue;
+                    }
+                    throw e;
+                }
+            }
             if (sink.mtime) {
                 try {
                     fs.utimesSync(target, new Date(), new Date(sink.mtime)); // 保持源文件的修改时间
@@ -420,9 +440,8 @@ const fileIo = {
             if (sink.meta) fs.rmSync(sink.meta, { force: true });
             return target;
         } catch (error) {
-            fs.rmSync(sink.temp, { force: true }); // 改名失败（被占用、权限）也不留临时文件
-            if (sink.meta) fs.rmSync(sink.meta, { force: true });
-            throw error;
+            // 改名仍失败：保留已收完的临时文件和续传信息（重新发送时直接完成，不用再传一遍）
+            throw friendlyFsError(error);
         }
     },
     /** 中止接收；keepPartial 且已收到足够数据时保留部分文件，下次发送同一文件可续传 */
@@ -493,7 +512,7 @@ const fileIo = {
         for (const token of [...sinks.keys()]) fileIo.abort(token, true); // 与网络中断一样保留已收到的部分，下次可续传
         for (const token of [...readers.keys()]) fileIo.closeReader(token);
     }
-};
+});
 
 /** 对方发来的富文本只保留排版：去掉可执行 / 可外联的部分；有本地或网络路径链接时整段放弃格式（只写纯文字） */
 function safeClipboardHtml(html) {

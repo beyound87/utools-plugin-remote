@@ -4,7 +4,7 @@ import Icon from './Icon.vue';
 // 文件传输窗口：左本机、右对方电脑的双栏文件管理（参考 UU 远程、向日葵、RustDesk 的文件传输界面）。
 // 拖动文件到另一栏、双击、或点中间按钮即可传输；底部是可折叠的传输队列，失败可重试、暂停可继续（断点续传）。
 // 没有本机文件能力（网页端）时只显示对方一栏：上传用系统选择文件或直接拖入，下载存到浏览器下载目录。
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import FilePane from './FilePane.vue';
 import { formatBytes, PRINT_TYPES } from '../src/files.js';
 
@@ -103,6 +103,21 @@ function onPick(event) {
     if (event.target.files?.length) props.remote.fsUpload(event.target.files);
     event.target.value = '';
 }
+
+// 有文件传完：刷新两栏（下载到本机栏、上传到对方栏后不用手动刷新才看到）；合并 0.8 秒内的多次完成
+let refreshTimer = null;
+watch(
+    () => (state.value.transfers || []).filter((t) => t.state === 'done').length,
+    (n, old) => {
+        if (!(n > (old || 0))) return;
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => {
+            if (props.dual && lfs.value.path) localList(lfs.value.path);
+            if (fs.value.path) props.remote.fsList(fs.value.path);
+        }, 800);
+    }
+);
+onBeforeUnmount(() => clearTimeout(refreshTimer));
 
 // ---------- 新建、重命名、删除 ----------
 async function localOp(fn, okText) {
@@ -230,7 +245,7 @@ const canRetry = (t) => ['failed', 'canceled', 'paused'].includes(t.state) && pr
                 @activate="download"
                 @transfer="download"
                 @drop="upload"
-                @drop-files="(files) => remote.fsUpload(files)"
+                @drop-files="(files, folders) => (folders && remote.notify('拖进来的文件夹没有上传：文件夹请在左边本机栏里选中后点“上传”', 5000), files.length && remote.fsUpload(files))"
                 @drag-out="remoteDragOut"
             >
                 <template #tools>
