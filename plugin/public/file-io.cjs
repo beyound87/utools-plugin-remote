@@ -601,7 +601,9 @@ function cleanClipTemp(dir) {
     try {
         for (const name of fs.readdirSync(dir)) {
             const full = path.join(dir, name);
-            if (/^(clip|print)-[a-z0-9]+$/.test(name) && Date.now() - fs.statSync(full).mtimeMs > 86400000) fs.rmSync(full, { recursive: true, force: true });
+            // 打印用的副本 30 分钟后就删（插件退出时 10 分钟的定时删除会丢失，被打印的文件不在本机久留）
+            const maxAge = name.startsWith('print-') ? 1800000 : 86400000;
+            if (/^(clip|print)-[a-z0-9]+$/.test(name) && Date.now() - fs.statSync(full).mtimeMs > maxAge) fs.rmSync(full, { recursive: true, force: true });
         }
     } catch {
         /* 目录不存在 */

@@ -35,7 +35,7 @@ export default {
     '点击 Safari 底部的“分享”，选择“添加到主屏幕”，像 App 一样使用': 'Tap “Share” at the bottom of Safari and choose “Add to Home Screen” to use it like an app',
     '安装到主屏幕，像 App 一样使用': 'Install to your home screen and use it like an app',
     '输入对方设备码': 'Enter the remote device ID',
-    '对方的密码（不填则请求对方允许）': "Remote password (leave empty to ask for permission)",
+    '对方的密码（不填则请求对方允许）': "Password (blank = ask to connect)",
     '给这台电脑起个名字': 'Name this computer',
     '上次 ': 'Last ',
     ' · 已记住密码': ' · password saved',
@@ -1859,5 +1859,7 @@ export default {
     '对方没有允许命令行': 'The terminal isn\'t allowed',
     '命令行与任务管理器属于高风险权限，默认不开启。请对方在确认窗口勾选“命令行与任务管理器”，或在 uRemote 设置 → 被控与安全 → 权限与访问控制 中开启后重新连接。': 'The terminal and task manager are high-risk permissions and off by default. Ask the other side to tick "Terminal and task manager" in the consent window, or enable it in uRemote Settings → Access & security → Permissions & access, then reconnect.',
     '直接点按：点哪里点哪里，单指拖动 = 按住左键拖（拖滚动条、选文字），双指滑动 = 滚动': 'Direct tap: tap where you want to click, drag with one finger to hold the left button (scrollbars, selecting text), swipe with two fingers to scroll',
-    '触控板：单指移动光标，轻点 = 左键，双指轻点 = 右键，长按后拖动 = 按住左键拖，双指滑动 = 滚动': 'Trackpad: move the cursor with one finger, tap = left click, two-finger tap = right click, long-press then drag = hold the left button, swipe with two fingers to scroll'
+    '触控板：单指移动光标，轻点 = 左键，双指轻点 = 右键，长按后拖动 = 按住左键拖，双指滑动 = 滚动': 'Trackpad: move the cursor with one finger, tap = left click, two-finger tap = right click, long-press then drag = hold the left button, swipe with two fingers to scroll',
+    '对方版本较旧，不支持原地暂停（请对方更新 uRemote）': "The other side's version is too old to pause in place (ask them to update uRemote)",
+    '「{name}」太大，远程打印文本最大 2 MB（请先另存为 PDF）': '"{name}" is too large; remote print of text files is limited to 2 MB (save it as PDF first)'
 };

@@ -3,7 +3,7 @@ import { reactive, shallowRef, watch } from 'vue';
 import { connectAsController, connectViaLan } from '../src/signal.js';
 import { startControllerSession } from '../src/rtc.js';
 import { normalizeDeviceCode } from '../src/identity.js';
-import { createFileHub, blobSource, downloadSink, downloadLimit, CLIPBOARD_IMAGE_MAX, formatBytes, printable, PRINT_MAX } from '../src/files.js';
+import { createFileHub, blobSource, downloadSink, downloadLimit, CLIPBOARD_IMAGE_MAX, formatBytes, printable, printTooBig } from '../src/files.js';
 import { safeFileName, safeRelPath } from '../src/transfer.js';
 import { clipboardHtmlFits } from '../src/protocol.js';
 // 对方主动推送时拒收的文件类型（可执行程序、脚本、快捷方式）
@@ -1717,8 +1717,8 @@ export function useRemoteSession(options = {}) {
                 notice(`「${file.name}」不能远程打印（支持 PDF、文本和图片；Office 文档请先另存为 PDF）`, 5000);
                 continue;
             }
-            if (file.size > PRINT_MAX) {
-                notice(`「${file.name}」太大，远程打印最大 200 MB`, 5000);
+            if (printTooBig(file.name, file.size)) {
+                notice(/\.txt$/i.test(file.name) ? `「${file.name}」太大，远程打印文本最大 2 MB（请先另存为 PDF）` : `「${file.name}」太大，远程打印最大 200 MB`, 5000);
                 continue;
             }
             hub.send({ ...blobSource(file), key: undefined, purpose: 'print' });

@@ -689,8 +689,7 @@ function syncLocalCursor() {
     }
     if (!wantsHiddenCursor() && cursorMarked()) {
         try {
-            svc?.native?.hideCursor?.(false);
-            markCursorHidden(false);
+            if (svc?.native?.hideCursor?.(false) !== false) markCursorHidden(false); // 恢复失败（如此刻在安全桌面）：保留标记，下次再试
         } catch {
             /* 助手不可用 */
         }
@@ -717,8 +716,7 @@ function cursorMarked() {
 function pollCursorShape() {
     if (cursorMarked() && (!wantsHiddenCursor() || Date.now() - lastRemoteMoveAt > 4000)) {
         try {
-            svc?.native?.hideCursor?.(false); // 远程停手 4 秒或条件变了（旧版控制端、观众加入）：恢复本机光标，再动再藏
-            markCursorHidden(false);
+            if (svc?.native?.hideCursor?.(false) !== false) markCursorHidden(false); // 远程停手 4 秒或条件变了（旧版控制端、观众加入）：恢复本机光标，再动再藏；恢复失败保留标记下次再试
         } catch {
             /* 助手不可用 */
         }

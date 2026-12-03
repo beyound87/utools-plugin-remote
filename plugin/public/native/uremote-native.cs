@@ -387,6 +387,7 @@ public static class UrNative
     static long Now() { return Clock.ElapsedMilliseconds; }
     static long lastInjectTick = -100000;
     static long physicalTick = -100000;
+    static long lastContactTick = 0; // 插件最近一次查询光标 / 要求隐藏的时间：插件卡死或被结束后不再查询，到期自动恢复光标
 
     static void InitCursors() {
         RestoreCursor(true); // 上次异常退出可能留下隐藏的光标：先恢复（同时建好光标对照表）
@@ -404,6 +405,8 @@ public static class UrNative
                     physicalTick = Now();
                     continue;
                 }
+                // 租约：隐藏期间插件 8 秒没来联系（插件卡死、被结束而助手还活着）：自行恢复，不让本机一直没有光标
+                if (cursorHidden && Now() - lastContactTick > 8000) { lock (CursorLock) { if (cursorHidden) RestoreCursor(); } }
                 bool moved = now.X != last.X || now.Y != last.Y;
                 last = now;
                 if (!moved || Now() - lastInjectTick < 300) continue;
@@ -414,6 +417,7 @@ public static class UrNative
         watch.Start();
     }
     static string CursorShape() {
+        lastContactTick = Now();
         var info = new CURSORINFO { cbSize = Marshal.SizeOf(typeof(CURSORINFO)) };
         if (!GetCursorInfo(ref info)) return "default";
         if ((info.flags & 1) == 0) return "none"; // 程序自己隐藏了光标（看视频、打字时）
@@ -423,7 +427,8 @@ public static class UrNative
     /** on：把所有标准光标换成透明的（系统接管这些副本）；off：从注册表重新加载用户的光标方案 */
     static bool HideCursor(bool on) {
         lock (CursorLock) {
-            if (!on) { RestoreCursor(); return true; }
+            lastContactTick = Now();
+            if (!on) { RestoreCursor(); return !cursorHidden; } // 返回是否真的恢复了（失败时插件保留“已隐藏”标记，稍后重试）
             if (cursorHidden) return true;
             if (Now() - physicalTick < 3000) return false; // 本机有人在用鼠标：不隐藏
             var andPlane = new byte[128]; var xorPlane = new byte[128];

@@ -16,6 +16,9 @@ export const CLIPBOARD_IMAGE_MAX = 20 * 1024 * 1024;
 // print：远程打印（对方收到后交给默认打印机，不留在接收目录）
 const PURPOSES = new Set(['clipboard', 'clipboard-files', 'print']);
 export const PRINT_MAX = 200 * 1024 * 1024; // 远程打印的单个文件上限
+export const PRINT_TEXT_MAX = 2 * 1024 * 1024; // 文本单独限制：2 MB 已是上千页，再大会卡住打印程序、打出成堆的纸
+/** 超出远程打印大小上限 */
+export const printTooBig = (name, size) => size > (/\.txt$/i.test(String(name)) ? PRINT_TEXT_MAX : PRINT_MAX);
 /** 远程打印支持的文件类型（交给系统默认程序打印；可执行文件、脚本一律不收） */
 // 只收 PDF、文本、图片：Office 文档打印时会被 Word / Excel 打开，可能执行宏，越过“只有传文件权限”的边界（请先另存为 PDF）
 export const PRINT_TYPES = ['pdf', 'txt', 'jpg', 'jpeg', 'png', 'bmp', 'gif', 'tif', 'tiff'];
@@ -154,6 +157,10 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
         while (queue.length && !closed) {
             const t = queue.shift();
             if (t.settled) continue;
+            if (t.held) {
+                t.parked = true; // 排队中就被暂停：先放一边，不挡后面的文件；继续时重新排队
+                continue;
+            }
             await sendOne(t).catch((error) => {
                 sendControl({ type: 'file-cancel', id: t.id, reason: String(error.message || '发送失败').slice(0, 100), keep: true }); // 出错中止：对方保留已收到的部分，重试时续传
                 finishOutgoing(t, 'failed', error.message || '发送失败');
@@ -237,7 +244,7 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
     async function onOffer(message) {
         const { id, name, size } = message;
         const purpose = message.purpose === undefined ? undefined : PURPOSES.has(message.purpose) ? message.purpose : null;
-        if (purpose === null || (purpose === 'clipboard' && size > CLIPBOARD_IMAGE_MAX) || (purpose === 'clipboard-files' && size > CLIPBOARD_FILE_MAX) || (purpose === 'print' && (size > PRINT_MAX || !printable(name)))) {
+        if (purpose === null || (purpose === 'clipboard' && size > CLIPBOARD_IMAGE_MAX) || (purpose === 'clipboard-files' && size > CLIPBOARD_FILE_MAX) || (purpose === 'print' && (printTooBig(name, size) || !printable(name)))) {
             if (validId(id)) sendControl({ type: 'file-reject', id, reason: '不支持的传输' });
             return;
         }
@@ -391,8 +398,8 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
     function onHold(t, message) {
         if (t.settled) return;
         if (message.ack === true) {
-            // 对方确认了我的暂停 / 继续请求
-            clearTimeout(t.holdTimer);
+            // 对方确认了我的暂停 / 继续请求（只认与当前状态一致的确认：快速连点时旧确认不能清掉新请求的超时）
+            if (message.on === Boolean(t.held)) clearTimeout(t.holdTimer);
             return;
         }
         t.heldByPeer = message.on === true;
@@ -405,17 +412,22 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
         if (!t || t.settled || !['sending', 'receiving', 'waiting', 'queued'].includes(t.view.state)) return false;
         t.held = Boolean(on);
         applyHold(t);
+        if (!t.held && t.parked) {
+            t.parked = false;
+            queue.push(t);
+            pump();
+        }
         if (t.view.dir === 'in' || t.view.state === 'sending') {
             sendControl({ type: 'file-hold', id, on: t.held });
-            // 接收方暂停要靠对方停发：旧版本不认识这条消息，不会确认，恢复原状并提示
+            // 旧版本不认识这条消息、不会确认：接收方暂停靠对方停发，做不到；发送方暂停时旧版接收端 60 秒后会判超时失败。都恢复原状并提示
             clearTimeout(t.holdTimer);
-            if (t.view.dir === 'in' && t.held) {
+            if (t.held) {
                 t.holdTimer = setTimeout(() => {
                     if (t.settled || !t.held) return;
                     t.held = false;
                     applyHold(t);
                     sendControl({ type: 'file-hold', id, on: false }); // 确认晚到时对方可能已经停发：明确告诉它继续，两端状态一致
-                    update(t, { error: '对方版本较旧，不支持暂停接收（请对方更新 uRemote）' });
+                    update(t, { error: t.view.dir === 'in' ? '对方版本较旧，不支持暂停接收（请对方更新 uRemote）' : '对方版本较旧，不支持原地暂停（请对方更新 uRemote）' });
                 }, HOLD_ACK_MS);
             }
         }

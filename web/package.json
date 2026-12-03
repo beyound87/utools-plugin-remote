@@ -1,6 +1,6 @@
 {
     "name": "@uremote/web",
-    "version": "0.5.34",
+    "version": "0.5.35",
     "private": true,
     "type": "module",
     "description": "uRemote 网页控制端（PWA，移动端方案）",
