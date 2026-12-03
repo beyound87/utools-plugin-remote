@@ -601,8 +601,8 @@ function cleanClipTemp(dir) {
     try {
         for (const name of fs.readdirSync(dir)) {
             const full = path.join(dir, name);
-            // 打印用的副本 30 分钟后就删（插件退出时 10 分钟的定时删除会丢失，被打印的文件不在本机久留）
-            const maxAge = name.startsWith('print-') ? 1800000 : 86400000;
+            // 打印用的副本 3 小时后就删（插件退出时 10 分钟的定时删除会丢失；不用更短：目录时间不随写入更新，慢速线路上的大文件可能还在接收）
+            const maxAge = name.startsWith('print-') ? 3 * 3600000 : 86400000;
             if (/^(clip|print)-[a-z0-9]+$/.test(name) && Date.now() - fs.statSync(full).mtimeMs > maxAge) fs.rmSync(full, { recursive: true, force: true });
         }
     } catch {

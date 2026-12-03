@@ -130,6 +130,7 @@ export function useRemoteSession(options = {}) {
         state.stage = stage;
         state.message = message || STAGE_TEXT[stage] || '';
         if (stage === 'connected') {
+            if (lastParams?.noOwnRelay) lastParams.noOwnRelay = false; // 自备中继只是这一次没连上：之后重连照常优先用它
             if (!liveSince) liveSince = Date.now();
             summarized = false;
             state.summary = null;

@@ -50,7 +50,7 @@ import { withinHours } from '@uremote/shared/hours';
 import { ipAllowed, isPrivateIp } from '@uremote/shared/ipallow';
 import { totp, checkTotp } from '@/stores/totp';
 import { parseMessage, SIGNAL_TYPES, clipboardHtmlFits } from '@uremote/shared/protocol';
-import { createControlledSession, QUALITY, relayOverTcp, withOwnRelay } from '@uremote/shared/rtc';
+import { createControlledSession, QUALITY, relayOverTcp } from '@uremote/shared/rtc';
 import { createLockout } from '@uremote/shared/lockout';
 import { createPressedTracker } from '@uremote/shared/input';
 import { nativeKey } from '@uremote/shared/keymap';
@@ -1725,7 +1725,7 @@ async function startSession(message) {
     const entry = { caller, routes: [], sid, screenId: null, rect: null, pressed: createPressedTracker(), wheel: [0, 0], elevatedWarned: false, files: null, readers: [] };
     entry.session = createControlledSession({
         sid,
-        iceServers: settings.relayTcp ? relayOverTcp(withOwnRelay(iceBySid.get(sid), customIceServers())) : withOwnRelay(iceBySid.get(sid), customIceServers()), // 配了自备中继：不再用内置中继
+        iceServers: settings.relayTcp ? relayOverTcp([...customIceServers(), ...(iceBySid.get(sid) || [])]) : [...customIceServers(), ...(iceBySid.get(sid) || [])], // 自备中继排前面优先用；内置中继保留兜底（被控端没有失败后换中继重试，自备服务器出问题时不能让所有来访都连不上）
         signalSend: (m) => signalTo({ ...m, sid }),
         deviceProof: (fps, nonce) => makeDeviceProof(getIdentity(), codeSalt(), fps, nonce), // 设备身份证明（防冒充被控端骗取密码证明）
         getVerifiers: () => sessionVerifiers({ accountKey: accountKey(), trust: device.trust, helpOpen: Date.now() < myDevices.helpOpenUntil, allowRequest: settings.allowRequest, sharing: tierHas(entitlement.value.tier, 'deviceSharing'), switchFrom: caller.from, unattendedNow: withinHours(settings.unattendedHours), invitesOnly: Boolean(caller.invitesOnly) }),

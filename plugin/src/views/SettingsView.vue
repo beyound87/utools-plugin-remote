@@ -161,17 +161,19 @@ const turnHost = ref('');
 const turnCmd = computed(() => {
     const host = turnHost.value.trim();
     if (!/^[a-z0-9.-]{3,253}$/i.test(host)) return '';
-    const pass = turnDraft.value.credential;
+    const pass = String(turnDraft.value.credential || '');
+    const user = String(turnDraft.value.user || '');
+    if (!/^[A-Za-z0-9]{8,64}$/.test(pass) || !/^[A-Za-z0-9_-]{1,32}$/.test(user)) return ''; // 只放行安全字符：命令要以 root 执行，不能让特殊字符改变命令含义
     // 不依赖 Docker：用系统包管理器装 coturn（Ubuntu / Debian 用 apt，Alibaba Cloud Linux / CentOS 用 yum），写配置、开机自启
     // 云服务器的公网 IP 是 NAT 映射的：external-ip 写成“公网/内网”，内网地址在服务器上自动取
-    const conf = ['listening-port=3478', 'fingerprint', 'lt-cred-mech', `user=uremote:${pass}`, 'realm=uremote', `external-ip=${host}/$(hostname -I | awk '{print $1}')`, 'min-port=49160', 'max-port=49260', 'no-cli', 'no-tls', 'no-dtls', 'no-multicast-peers', 'denied-peer-ip=0.0.0.0-0.255.255.255', 'denied-peer-ip=127.0.0.0-127.255.255.255'].join('\\n');
+    const conf = ['listening-port=3478', 'fingerprint', 'lt-cred-mech', `user=${user}:${pass}`, 'realm=uremote', `external-ip=${host}/$(hostname -I | awk '{print $1}')`, 'min-port=49160', 'max-port=49260', 'no-cli', 'no-tls', 'no-dtls', 'no-multicast-peers', 'denied-peer-ip=0.0.0.0-0.255.255.255', 'denied-peer-ip=127.0.0.0-127.255.255.255', 'denied-peer-ip=10.0.0.0-10.255.255.255', 'denied-peer-ip=172.16.0.0-172.31.255.255', 'denied-peer-ip=192.168.0.0-192.168.255.255', 'denied-peer-ip=169.254.0.0-169.254.255.255', 'denied-peer-ip=100.64.0.0-100.127.255.255'].join('\\n');
     return `(command -v apt-get >/dev/null && apt-get update -y && apt-get install -y coturn) || (yum install -y epel-release; yum install -y coturn) || dnf install -y coturn; mkdir -p /etc/coturn && printf "${conf}\\n" | tee /etc/turnserver.conf /etc/coturn/turnserver.conf >/dev/null && (sed -i 's/^#*TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn 2>/dev/null; true) && systemctl enable coturn && systemctl restart coturn && systemctl is-active coturn`;
 });
 function startTurnGuide() {
     turnGuide.value = !turnGuide.value;
     if (!turnGuide.value) return;
     const bytes = crypto.getRandomValues(new Uint8Array(12));
-    if (!turnDraft.value.credential || !settings.customTurnUrl) turnDraft.value = { ...turnDraft.value, user: 'uremote', credential: [...bytes].map((b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('') };
+    if (!/^[A-Za-z0-9]{8,64}$/.test(String(turnDraft.value.credential || '')) || !settings.customTurnUrl) turnDraft.value = { ...turnDraft.value, user: 'uremote', credential: [...bytes].map((b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('') };
 }
 watch(turnHost, (host) => {
     const h = host.trim();

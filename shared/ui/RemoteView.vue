@@ -1966,8 +1966,9 @@ function clampBall() {
     const y = Math.min(window.innerHeight - 52 - inset.bottom, Math.max(4 + inset.top, b.y));
     if (x !== b.x || y !== b.y) ball.value = { x, y };
 }
-window.addEventListener('resize', clampBall);
-onBeforeUnmount(() => window.removeEventListener('resize', clampBall));
+const onBallResize = () => (ballMoved ? clampBall() : placeBall()); // 没拖过：按新尺寸放回默认位置（软键盘收起后回到右下角）
+window.addEventListener('resize', onBallResize);
+onBeforeUnmount(() => window.removeEventListener('resize', onBallResize));
 function dragBall(event) {
     const startX = event.clientX;
     const startY = event.clientY;
@@ -1986,11 +1987,12 @@ function dragBall(event) {
             // 触屏：抬起手指后浏览器还会补发一次点击，落在刚弹出的菜单上（球在下方时正好压着菜单格子）就会误点一项：吞掉这次点击
             if (e.pointerType !== 'mouse') {
                 const kill = (ev) => {
+                    if (!ev.target?.closest?.('.sheet, .menu')) return; // 只拦落在刚弹出菜单上的那次
                     ev.stopPropagation();
                     ev.preventDefault();
                 };
                 window.addEventListener('click', kill, { capture: true, once: true });
-                setTimeout(() => window.removeEventListener('click', kill, true), 600);
+                setTimeout(() => window.removeEventListener('click', kill, true), 400);
             }
         }
     };
