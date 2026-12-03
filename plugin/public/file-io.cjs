@@ -264,6 +264,7 @@ function subDir(root, rel) {
     // 用相对路径判断是否仍在接收目录内（接收目录是 C:\ 或 / 这类根目录时也正确）
     const relPath = path.relative(path.resolve(root), target);
     if (relPath && (relPath === '..' || relPath.startsWith('..' + path.sep) || path.isAbsolute(relPath))) throw new Error('文件夹路径无效');
+    assertWritable(target); // 先确认能写再建：被拒的文件不在磁盘上留下空文件夹
     ensureDir(target);
     return target;
 }

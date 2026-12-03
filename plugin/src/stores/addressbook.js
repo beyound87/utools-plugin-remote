@@ -3,6 +3,7 @@
 import { reactive } from 'vue';
 import { ut, db, onDbPull } from '@/platform';
 import { normalizeDeviceCode } from '@uremote/shared/identity';
+import { mergeBook } from '@uremote/shared/bookmerge';
 
 const KEY = 'ur.book';
 const PW_PREFIX = 'ur.pw.';
@@ -16,7 +17,8 @@ export function cleanTags(value) {
 
 function load() {
     const data = db.get(KEY) || {};
-    const groups = Array.isArray(data.groups) ? data.groups.filter((g) => g && typeof g.id === 'string' && typeof g.name === 'string').slice(0, 50).map((g) => ({ id: g.id.slice(0, 20), name: g.name.slice(0, 20) })) : [];
+    const groups = Array.isArray(data.groups) ? data.groups.filter((g) => g && typeof g.id === 'string' && typeof g.name === 'string').slice(0, 50).map((g) => ({ id: g.id.slice(0, 20), name: g.name.slice(0, 20), at: Number(g.at) || 0 })) : [];
+    const tombs = (o) => (o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).filter(([k, v]) => typeof k === 'string' && k.length <= 20 && Number.isFinite(v)).slice(0, 1000)) : {});
     const items = Array.isArray(data.items)
         ? data.items
               .filter((i) => i && normalizeDeviceCode(i.code))
@@ -30,15 +32,18 @@ function load() {
                   at: Number(i.at) || 0
               }))
         : [];
-    return { groups, items };
+    return { groups, items, removed: tombs(data.removed), removedGroups: tombs(data.removedGroups) };
 }
 
 export const book = reactive(load());
 // 其他电脑改了地址簿并同步过来：重新读取（否则本机下次保存会用旧数据覆盖掉对方的改动）
-onDbPull(() => Object.assign(book, load()));
+onDbPull(() => Object.assign(book, mergeBook(book, load())));
 
 function save() {
-    db.set(KEY, { groups: book.groups, items: book.items });
+    // 保存前先与同步存储里现有的合并：另一台电脑刚改的、还没拉到本机的，不会被本机整份覆盖
+    const merged = mergeBook(book, load());
+    Object.assign(book, merged);
+    db.set(KEY, { groups: merged.groups, items: merged.items, removed: merged.removed, removedGroups: merged.removedGroups });
 }
 
 export const canRememberPassword = () => Boolean(ut?.dbCryptoStorage);
@@ -113,6 +118,7 @@ export function importBook(text, groupLimit = 50) {
         if (!code) return;
         const exists = draft.items.find((i) => i.code === code);
         if (exists) {
+            exists.at = Date.now(); // 导入的修改算新改动（同步时胜出）
             exists.name = String(raw.name || exists.name).trim().slice(0, 40);
             exists.note = String(raw.note || exists.note).trim().slice(0, 200);
             if (raw.tags) exists.tags = cleanTags([...(exists.tags || []), ...cleanTags(raw.tags)]);
@@ -129,7 +135,7 @@ export function importBook(text, groupLimit = 50) {
         const data = JSON.parse(trimmed);
         if (data?.app !== 'uremote-book' || !Array.isArray(data.items)) throw new Error('不是 uRemote 地址簿文件');
         for (const g of Array.isArray(data.groups) ? data.groups : []) {
-            if (g && typeof g.id === 'string' && typeof g.name === 'string' && !draft.groups.some((x) => x.id === g.id) && draft.groups.length < Math.min(50, groupLimit)) draft.groups.push({ id: g.id.slice(0, 20), name: g.name.slice(0, 20) });
+            if (g && typeof g.id === 'string' && typeof g.name === 'string' && !draft.groups.some((x) => x.id === g.id) && draft.groups.length < Math.min(50, groupLimit)) draft.groups.push({ id: g.id.slice(0, 20), name: g.name.slice(0, 20), at: Date.now() });
         }
         data.items.forEach(put);
     } else {
@@ -165,6 +171,7 @@ function csvFields(line) {
 
 export function removeItem(code) {
     book.items = book.items.filter((i) => i.code !== code);
+    book.removed = { ...(book.removed || {}), [code]: Date.now() }; // 墓碑：同步到其他电脑后也删掉
     setPassword(code, '');
     save();
 }
@@ -174,7 +181,7 @@ export function addGroup(name, limit) {
     if (!clean) throw new Error('请输入分组名称');
     if (book.groups.some((g) => g.name === clean)) throw new Error('已有同名分组');
     if (book.groups.length >= limit) throw new Error(`免费版最多 ${limit} 个分组，开通 VIP 不限`);
-    const group = { id: `g${Date.now().toString(36)}`, name: clean };
+    const group = { id: `g${Date.now().toString(36)}`, name: clean, at: Date.now() };
     book.groups.push(group);
     save();
     return group;
@@ -185,12 +192,14 @@ export function renameGroup(id, name) {
     const clean = String(name || '').trim().slice(0, 20);
     if (group && clean) {
         group.name = clean;
+        group.at = Date.now();
         save();
     }
 }
 
 export function removeGroup(id) {
     book.groups = book.groups.filter((g) => g.id !== id);
-    for (const item of book.items) if (item.group === id) item.group = '';
+    book.removedGroups = { ...(book.removedGroups || {}), [id]: Date.now() };
+    for (const item of book.items) if (item.group === id) (item.group = ''), (item.at = Date.now());
     save();
 }

@@ -1227,9 +1227,10 @@ export function useRemoteSession(options = {}) {
                 }
                 let target = offer.tag ? downloadTargets.get(offer.tag) : null;
                 // 标签对上了，文件名也得是自己点的那个文件（恶意被控端可能借标签塞别的文件）
-                if (target?.path && String(offer.name || '') !== String(target.path).split(/[\\/]/).pop()) target = null;
+                if (target?.path && String(offer.name || '') !== safeFileName(String(target.path).split(/[\\/]/).pop())) target = null; // 对方发来的名字是清洗过的（去掉非法字符、截断长名），按同样规则比
                 // 不是自己请求的、对方主动推过来的程序 / 脚本：一律拒收（防止被诱导运行；要这类文件请在文件管理里自己下载）
                 if (!target && !offer.purpose && UNSOLICITED_BLOCK.test(String(offer.name || '').replace(/[. ]+$/, ''))) throw new Error('对方主动发来的程序或脚本文件已拒收；如确实需要，请在文件管理里自己下载');
+                if (!target && /^dl/.test(String(offer.tag || ''))) return null; // 自己点的下载已取消（或标签对不上）：拒收，不落到默认接收目录
                 const localDir = target?.dir || null;
                 if (target) {
                     downloadTargets.delete(offer.tag);
@@ -1752,6 +1753,17 @@ export function useRemoteSession(options = {}) {
         return count;
     }
 
+    /** 同一批里重名的文件改名：image.jpg、image (2).jpg … */
+    function batchName(used, name, rel = '') {
+        const clean = safeFileName(name);
+        const dot = clean.lastIndexOf('.');
+        const stem = dot > 0 ? clean.slice(0, dot) : clean;
+        const ext = dot > 0 ? clean.slice(dot) : '';
+        let out = clean;
+        for (let n = 2; used.has(`${rel}/${out}`.toLowerCase()); n++) out = `${stem} (${n})${ext}`;
+        used.add(`${rel}/${out}`.toLowerCase());
+        return out;
+    }
     function sendFiles(files) {
         if (state.watching) return 0;
         if (!hub || state.stage !== 'connected') return 0;
@@ -1761,10 +1773,16 @@ export function useRemoteSession(options = {}) {
         }
         if (!allowed('files')) return 0;
         let count = 0;
+        const used = new Set();
         for (const file of files || []) {
             // 拖入的文件夹条目：{ file, rel }；选择文件夹：File.webkitRelativePath
-            if (file && typeof file.file?.slice === 'function') sendRetryable(() => blobSource(file.file, file.rel));
-            else sendRetryable(() => blobSource(file));
+            if (file && typeof file.file?.slice === 'function') {
+                const name = batchName(used, file.file.name, file.rel || '');
+                sendRetryable(() => ({ ...blobSource(file.file, file.rel), name }));
+            } else if (file) {
+                const name = batchName(used, file.name, file.webkitRelativePath || '');
+                sendRetryable(() => ({ ...blobSource(file), name }));
+            }
             count += 1;
         }
         return count;
@@ -1837,7 +1855,12 @@ export function useRemoteSession(options = {}) {
         hasShare: Boolean(options.shareBar),
         retryFile,
         pauseFile: (id) => hub?.pause(id),
-        holdFile: (id, on) => hub?.hold(id, on), // 原地暂停 / 继续（收发两个方向都行）
+        holdFile: (id, on) => {
+            const t = (state.transfers || []).find((x) => x.id === id);
+            const others = (state.transfers || []).some((x) => x.dir === 'out' && x.state === 'queued');
+            if (on && t?.dir === 'out' && others && t.done >= 1024 * 1024) return hub?.pause(id); // 原地暂停会挡住后面排队的文件
+            return hub?.hold(id, on); // 原地暂停 / 继续（收发两个方向都行）
+        },
         /** 开 / 关本机绘制对方光标（切换光标偏好、进出游戏模式时） */
         setLocalCursor(on) {
             if (!session || state.stage !== 'connected' || state.mode !== 'full') return;
@@ -1928,9 +1951,11 @@ export function useRemoteSession(options = {}) {
             if (!hub || state.mode !== 'full' || !state.fs.path) return 0;
             if (!allowed('files')) return 0;
             let count = 0;
+            const used = new Set();
             for (const file of files || []) {
                 const dir = state.fs.path;
-                sendRetryable(() => ({ ...blobSource(file), dir }));
+                const name = batchName(used, file.name);
+                sendRetryable(() => ({ ...blobSource(file), dir, name }));
                 count += 1;
             }
             if (count) notice(`正在上传 ${count} 个文件到对方的“${state.fs.path}”`, 3000);
@@ -2018,6 +2043,8 @@ export function useRemoteSession(options = {}) {
         /** 全部取消：排队和正在传的文件都取消，正在进行的文件夹任务也停下 */
         cancelAllFiles() {
             if (state.sync?.busy) folderJobCancelled = true;
+            downloadTargets.clear(); // 对方那边还排着队的下载：之后发来一律拒收（否则取消后照样接收）
+            syncTargets.clear();
             for (const t of state.transfers || []) if (['queued', 'waiting', 'sending', 'receiving', 'paused'].includes(t.state)) hub?.cancel(t.id);
         },
         clearFiles: () => hub?.clearFinished(),

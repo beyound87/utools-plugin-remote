@@ -382,14 +382,15 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
         return true;
     }
 
-    function cancel(id) {
+    function cancel(id, opts = {}) {
         const t = transfers.get(id);
         if (!t || t.settled) return;
+        const reason = opts.reason || '已取消';
         if (t.view.dir === 'out') {
-            sendControl({ type: 'file-cancel', id, reason: '对方已取消' });
-            t.onAnswer?.({ ok: false, reason: '已取消' });
-            finishOutgoing(t, 'canceled', '已取消');
-        } else failIncoming(t, '已取消');
+            sendControl({ type: 'file-cancel', id, reason: opts.reason || '对方已取消', ...(opts.keep ? { keep: true } : {}) });
+            t.onAnswer?.({ ok: false, reason });
+            finishOutgoing(t, 'canceled', reason);
+        } else failIncoming(t, reason, true, Boolean(opts.keep));
     }
 
     // ---------- 原地暂停 / 继续（双方都可以，收发两个方向都行；连接与文件句柄保留，暂停期间不超时） ----------
@@ -433,7 +434,7 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
                     applyHold(t);
                     sendControl({ type: 'file-hold', id, on: false }); // 确认晚到时对方可能已经停发：明确告诉它继续，两端状态一致
                     update(t, { error: t.view.dir === 'in' ? '对方版本较旧，不支持暂停接收（请对方更新 uRemote）' : '对方版本较旧，不支持原地暂停（请对方更新 uRemote）' });
-                }, HOLD_ACK_MS);
+                }, HOLD_ACK_MS + Math.ceil((channel()?.bufferedAmount || 0) / 32768) * 1000);
             }
         }
         return true;
@@ -480,8 +481,9 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
     const busy = () => [...transfers.values()].some((t) => !t.settled);
     const active = () => [...transfers.values()].filter((t) => !t.settled).length;
     /** 取消所有进行中的传输（被控端按“暂停操作”时用） */
-    const cancelAll = () => {
-        for (const t of [...transfers.values()]) if (!t.settled) cancel(t.id);
+    /** 全部中止；keep：保留对方已收到的部分（之后重新发送可续传），如被控端暂停操作 */
+    const cancelAll = (opts = {}) => {
+        for (const t of [...transfers.values()]) if (!t.settled) cancel(t.id, opts);
     };
     return { send, handleControl, onChunk, cancel, pause, hold, close, clearFinished, forget, busy, active, cancelAll };
 }
@@ -541,7 +543,7 @@ export function downloadSink({ name, size }) {
             document.body.appendChild(a);
             a.click();
             a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 60000);
+            setTimeout(() => URL.revokeObjectURL(url), 600000); // iPhone 弹出保存提示后用户可能过一会儿才点：留 10 分钟
             return { downloaded: true };
         },
         abort() {

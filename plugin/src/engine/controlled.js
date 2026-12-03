@@ -132,7 +132,7 @@ export function setPaused(value) {
             for (const id of entry.shells || []) svc?.ops?.closeShell(id);
             entry.shells?.clear();
             for (const handle of [...(entry.tunnels || [])]) handle.close();
-            entry.files?.cancelAll(); // 进行中的文件收发也一并中止
+            entry.files?.cancelAll({ keep: true, reason: '对方暂停了操作' }); // 进行中的文件收发也一并中止（保留断点，恢复后重新发送可接着传）
         }
         entry.session.sendControl({ type: 'error', code: controlled.paused ? 'paused' : 'resumed', message: controlled.paused ? '对方暂停了你的操作，目前只能查看' : '对方已恢复你的操作' });
     }

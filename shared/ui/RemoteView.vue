@@ -311,7 +311,7 @@ function speedOf(t) {
     const now = Date.now();
     const s = speedSamples.get(t.id);
     if (!s) {
-        speedSamples.set(t.id, { at: now, done: t.done, speed: 0 });
+        speedSamples.set(t.id, { at: now, done: Math.max(t.done, t.resumed || 0), speed: 0 });
         return 0;
     }
     if (now - s.at >= 2000) {
