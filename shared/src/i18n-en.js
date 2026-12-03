@@ -1861,5 +1861,7 @@ export default {
     '直接点按：点哪里点哪里，单指拖动 = 按住左键拖（拖滚动条、选文字），双指滑动 = 滚动': 'Direct tap: tap where you want to click, drag with one finger to hold the left button (scrollbars, selecting text), swipe with two fingers to scroll',
     '触控板：单指移动光标，轻点 = 左键，双指轻点 = 右键，长按后拖动 = 按住左键拖，双指滑动 = 滚动': 'Trackpad: move the cursor with one finger, tap = left click, two-finger tap = right click, long-press then drag = hold the left button, swipe with two fingers to scroll',
     '对方版本较旧，不支持原地暂停（请对方更新 uRemote）': "The other side's version is too old to pause in place (ask them to update uRemote)",
-    '「{name}」太大，远程打印文本最大 2 MB（请先另存为 PDF）': '"{name}" is too large; remote print of text files is limited to 2 MB (save it as PDF first)'
+    '「{name}」太大，远程打印文本最大 2 MB（请先另存为 PDF）': '"{name}" is too large; remote print of text files is limited to 2 MB (save it as PDF first)',
+    '左键': 'Left',
+    '右键': 'Right'
 };

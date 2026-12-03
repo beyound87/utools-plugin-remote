@@ -1886,6 +1886,22 @@ function placeBall() {
 watch(portraitSheet, () => nextTick(placeBall), { immediate: true });
 // 转屏、窗口变小时把拖过的悬浮球拉回可见范围
 // ---------- 手机滚轮条 ----------
+// ---------- 手机竖屏的鼠标左右键 ----------
+const heldButtons = ref(new Set());
+function mouseKey(button, down, event) {
+    const held = heldButtons.value.has(button);
+    if (down === held) return;
+    if (down) event?.currentTarget?.setPointerCapture?.(event.pointerId); // 手指滑出按钮也能收到抬起
+    const next = new Set(heldButtons.value);
+    down ? next.add(button) : next.delete(button);
+    heldButtons.value = next;
+    props.remote.sendInput([[down ? 'd' : 'u', button]]);
+    if (down) navigator.vibrate?.(10);
+}
+// 面板打开、换方式、断开时按钮消失：按住的键要抬起，免得对方一直按着
+watch(() => connected.value && portraitSheet.value && touchMode.value === 'trackpad' && !viewOnly.value && !menuOpen.value && !panel.value, (on) => {
+    if (!on) for (const b of [...heldButtons.value]) mouseKey(b, false);
+});
 const wheelDrag = ref(false);
 let wheelY = 0;
 function wheelStart(event) {
@@ -2130,6 +2146,10 @@ function dragBall(event) {
         </template>
 
         <!-- 手机滚轮条：画面右侧一条细竖条，上下拖动 = 鼠标滚轮（不必记双指滚动），平时半透明不挡画面 -->
+        <!-- 手机竖屏 + 触控板：画面下方的黑边当触控板用，左下角放鼠标左右键（像笔记本触控板：一指按住左键、另一指移动 = 拖动） -->
+        <div v-if="connected && portraitSheet && touchMode === 'trackpad' && !viewOnly && !menuOpen && !panel" class="mouse-keys">
+            <button v-for="mb in [[0, '左键'], [2, '右键']]" :key="mb[0]" class="mk" :class="{ on: heldButtons.has(mb[0]) }" @pointerdown.prevent="mouseKey(mb[0], true, $event)" @pointerup="mouseKey(mb[0], false)" @pointercancel="mouseKey(mb[0], false)" @contextmenu.prevent>{{ tr(mb[1]) }}</button>
+        </div>
         <div v-if="connected && touch && viewPrefs.touchWheel && !viewOnly && !menuOpen" class="twheel" :class="{ active: wheelDrag }" :title="tr('上下拖动滚动页面')" @pointerdown.prevent="wheelStart" @pointermove.prevent="wheelMove" @pointerup="wheelEnd" @pointercancel="wheelEnd"><Icon name="chevron-up" size="14" /><i></i><Icon name="chevron-down" size="14" /></div>
         <!-- 风格 C：悬浮球 + 菜单 -->
         <template v-if="connected && uiStyle === 'focus'">
@@ -2661,6 +2681,10 @@ button.route:hover { background: var(--surface-2); }
 .remote.portrait .twheel { top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); transform: none; right: 18px; } /* 放到画面下方黑边，不再盖住对方窗口右侧的滚动条 */
 .remote.portrait .privacy-chip, .remote.portrait .privacy-hint { top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); } /* 底部居中留给提示消息 */
 .remote.portrait .privacy-chip, .remote.portrait .privacy-hint { left: 12px; right: auto; transform: none; max-width: calc(100% - 90px); } /* 右下角留给悬浮球 */
+.remote.portrait .notice, .remote.portrait .view-only { bottom: calc(160px + env(safe-area-inset-bottom)); } /* 竖屏底部有鼠标键和隐私屏提示：提示消息放到它们上面 */
+.mouse-keys { position: absolute; left: 12px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 3; display: flex; gap: 8px; }
+.mk { width: 76px; height: 52px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 14px; background: rgba(30, 30, 40, 0.55); color: rgba(255, 255, 255, 0.85); font-size: 13px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.mk.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .twheel i { flex: 1; width: 3px; margin: 6px 0; border-radius: 2px; background: rgba(255, 255, 255, 0.45); }
 .twheel.active { opacity: 1; background: rgba(20, 20, 30, 0.65); }
 .ball.idle { opacity: 0.45; }

@@ -234,7 +234,7 @@ function alive(win) {
 }
 
 const services = {
-    version: '0.5.37',
+    version: '0.5.38',
     /** 本机网卡地址指纹：换了网络时会变（远程期间据此通知控制端重新找线路） */
     netSignature() {
         const list = [];
