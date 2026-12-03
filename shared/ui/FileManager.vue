@@ -259,7 +259,7 @@ const canRetry = (t) => ['failed', 'canceled', 'paused'].includes(t.state) && pr
         <section class="fm-queue" :class="{ open: queueOpen }">
             <button class="q-head" @click="queueOpen = !queueOpen">
                 <b>{{ tr('传输队列') }}</b>
-                <span class="hint">{{ active.length ? `${active.length} 个进行中 · 剩余 ${formatBytes(totalLeft)}` : transfers.length ? `${transfers.length} 条记录` : tr('还没有传输') }}</span>
+                <span class="hint">{{ active.length ? tr('{n} 个进行中 · 剩余 {size}', { n: active.length, size: formatBytes(totalLeft) }) : transfers.length ? tr('{n} 条记录', { n: transfers.length }) : tr('还没有传输') }}</span>
                 <span class="grow"></span>
                 <span v-if="active.length > 1 || state.sync?.busy" class="btn soft sm" role="button" :title="tr('取消所有排队和正在传的文件（含正在进行的文件夹任务）')" @click.stop="remote.cancelAllFiles?.()">{{ tr('全部取消') }}</span>
                 <span v-if="failed.length" class="btn soft sm warn-text" role="button" @click.stop="retryAll">{{ tr('全部重试（') }}{{ failed.length }}）</span>

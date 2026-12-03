@@ -21,7 +21,7 @@ export function showToast(text, type = 'info') {
     clearTimeout(toast.timer);
     toast.text = text;
     toast.type = type;
-    toast.timer = setTimeout(() => (toast.text = ''), 2600);
+    toast.timer = setTimeout(() => (toast.text = ''), type === 'error' ? 5000 : 2600); // 错误提示通常更长：多留一会儿
 }
 onSettingsWarn((text) => showToast(text, 'error')); // 设置没能保存时提示
 

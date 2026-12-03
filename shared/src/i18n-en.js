@@ -373,7 +373,7 @@ export default {
     '在对方电脑上打开': 'Open on the remote computer',
     '电源': 'Power',
     '对方没有允许重启、关机或注销': 'The other side hasn\'t allowed restart, shutdown or sign-out',
-    '再点确认': 'Click again to confirm',
+    '再点确认': 'Confirm?',
     '交换控制方向': 'Swap control',
     '请对方反过来控制本机（对方确认）': 'Ask the other side to control this computer instead (they confirm)',
     '已在我的设备': 'In My devices',
@@ -1951,5 +1951,9 @@ export default {
     '这台电脑的部分设置没能保存（文件被占用），重启后可能恢复原样': 'Some settings on this computer could not be saved (file in use) and may revert after restart',
     '复制连接诊断': 'Copy connection diagnostics',
     '复制本次连接双方的地址类型和每条线路的尝试结果（地址已脱敏），发给技术支持分析为什么没能直连': 'Copy both sides address types and every route attempt (addresses masked) so support can see why a direct connection failed',
-    '复制失败': 'Copy failed'
+    '复制失败': 'Copy failed',
+    '（对方已最小化或关闭这个窗口）': '(Minimized or closed on the remote side) ',
+    '{n} 个进行中 · 剩余 {size}': '{n} active · {size} left',
+    '{n} 条记录': '{n} records',
+    '允许（仅查看）': 'Allow (view only)'
 };

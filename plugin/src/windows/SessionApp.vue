@@ -1,6 +1,6 @@
 <script setup>
 // 远程会话窗口（控制端）：主窗口传入设备码、密码与外观，窗口内完成连接与控制
-import { ref, watch, onMounted } from 'vue';
+import { ref, watch, onMounted, nextTick } from 'vue';
 import { t as tr } from '@uremote/shared/i18n';
 import { viewPrefs, FPS_OPTIONS, CODEC_OPTIONS } from '@uremote/shared/ui/viewPrefs.js';
 import RemoteView from '@uremote/shared/ui/RemoteView.vue';
@@ -328,6 +328,8 @@ function reveal(file) {
 // 直接点窗口的关闭按钮：远程中先弹确认（参考 UU 远程，可勾选“以后不再询问”）；正在录制时先保存录像再关闭
 let closing = false;
 const askClose = ref(false);
+const closeOk = ref(null);
+watch(askClose, (open) => open && nextTick(() => closeOk.value?.focus())); // 弹出时聚焦“结束远程”：回车确认，键盘不会发给对方
 const dontAskClose = ref(false);
 function confirmCloseWindow() {
     if (dontAskClose.value) viewPrefs.confirmClose = false;
@@ -354,12 +356,12 @@ window.addEventListener('beforeunload', (event) => {
 
 <template>
     <RemoteView :remote="remote" :ask-ai="askAi" @fit="(size) => child?.send('fit', size)" :style="style" :title="title" :fit="fit" :show-stats="showStats" :auto-clipboard="clipboardSync" :start-panel="startPanel" :watch-only="watchOnly" :other-sessions="otherSessions" @switch="(id) => child?.send('switch-session', id)" @thumb="(img) => child?.send('thumb', img)" can-reveal :can-mini="canMini" @mini="setMini" @opacity="(v) => child?.send('opacity', v)" @close="close" @fullscreen="fullscreen" @reveal="reveal" />
-    <div v-if="askClose" class="close-ask" @click.self="askClose = false">
+    <div v-if="askClose" class="close-ask" data-local-keys @click.self="askClose = false" @keydown.esc.stop.prevent="askClose = false">
         <div class="close-card">
             <b>{{ tr('结束远程并关闭窗口？') }}</b>
             <p>{{ tr('对方电脑不受影响，之后可随时重新连接。') }}</p>
             <label><input v-model="dontAskClose" type="checkbox" /> {{ tr('以后不再询问') }}</label>
-            <div class="close-acts"><button class="btn" @click="askClose = false">{{ tr('取消') }}</button><button class="btn primary" autofocus @click="confirmCloseWindow">{{ tr('结束远程') }}</button></div>
+            <div class="close-acts"><button class="btn" @click="askClose = false">{{ tr('取消') }}</button><button ref="closeOk" class="btn primary" autofocus @click="confirmCloseWindow">{{ tr('结束远程') }}</button></div>
         </div>
     </div>
 </template>

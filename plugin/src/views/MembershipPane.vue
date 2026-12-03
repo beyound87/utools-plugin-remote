@@ -61,7 +61,7 @@ async function buy(key) {
                 <div v-if="current.launchFree" class="free-note">{{ tr('上架初期限免中：以下功能现在都能直接用，无需购买') }}</div>
                 <div class="prices" :class="{ 'launch-free': current.launchFree }">
                     <button v-for="p in plansOf(t.id)" :key="p.key" class="price" :class="{ best: p.period === '年' }" @click="buy(p.key)">
-                        <i v-if="p.period === tr('年')" class="rec">{{ tr('推荐') }}</i><b>¥{{ p.price }}</b><small>/{{ tr(p.period) }}</small>
+                        <i v-if="p.period === '年'" class="rec">{{ tr('推荐') }}</i><b>¥{{ p.price }}</b><small>/{{ tr(p.period) }}</small>
                     </button>
                 </div>
             </section>

@@ -645,7 +645,12 @@ const appWins = ref([]); // [{ id, name, rect, win, target }]
 const canAppWins = computed(() => Boolean(props.canMini) && !props.touch && state.value.platform === 'win32' && typeof window.open === 'function' && !String(state.value.screen || '').startsWith('window:') && state.value.screen !== 'super');
 function openAppWindow(item) {
     if (appWins.value.some((x) => x.id === item.id)) return;
-    const w = window.open('', `uremote-app-${splitTag}-${appWins.value.length + 1}-${Date.now().toString(36)}`, 'width=1100,height=720,resizable=yes');
+    const vw = videoSize.value.w || 1920;
+    const vh = videoSize.value.h || 1080;
+    const scale = Math.min(1, (screen.availWidth * 0.9) / Math.max(1, item.w * vw), (screen.availHeight * 0.9) / Math.max(1, item.h * vh));
+    const width = Math.max(360, Math.round(item.w * vw * scale));
+    const height = Math.max(240, Math.round(item.h * vh * scale));
+    const w = window.open('', `uremote-app-${splitTag}-${appWins.value.length + 1}-${Date.now().toString(36)}`, `width=${width},height=${height},resizable=yes`);
     if (!w || !w.document) return props.remote.notify('当前环境不允许弹出新窗口');
     const doc = w.document;
     doc.open();
@@ -705,6 +710,13 @@ watch(
         for (const e of appWins.value) {
             const r = (list || []).find((x) => x.id === e.id);
             if (r && (r.x !== e.rect.x || r.y !== e.rect.y || r.w !== e.rect.w || r.h !== e.rect.h)) e.rect = { x: r.x, y: r.y, w: r.w, h: r.h };
+            const gone = !r && Array.isArray(list);
+            try {
+                const base = `${e.name || tr('程序窗口')} - ${props.title || tr('远程')}`;
+                e.win.document.title = gone ? `${tr('（对方已最小化或关闭这个窗口）')}${base}` : base;
+            } catch {
+                /* 窗口已关闭 */
+            }
         }
     }
 );
@@ -1355,7 +1367,9 @@ function onOutside(event) {
 }
 let swallowUntil = 0;
 function onPanelEsc(event) {
-    if (event.key === 'Escape' && panel.value && !document.pointerLockElement) panel.value = '';
+    if (event.key !== 'Escape' || document.pointerLockElement) return;
+    if (panel.value) panel.value = '';
+    else if (fmInline.value && fmOpen.value && !/^(INPUT|TEXTAREA)$/.test(event.target?.tagName || '')) fmOpen.value = false; // 内嵌文件管理：Esc 关闭（正在输入时不关）
 }
 /** 本地快捷键：Ctrl+Alt+Shift+字母，拦下来不发给对方 */
 function onHotkey(event) {
