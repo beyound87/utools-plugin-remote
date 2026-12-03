@@ -29,6 +29,7 @@ function setSort(key) {
         sortAsc.value = key === 'name';
     }
 }
+const nameCollator = new Intl.Collator('zh-CN', { numeric: true });
 const rows = computed(() => {
     const f = filter.value.trim().toLowerCase();
     const list = (props.data.entries || []).filter((e) => !f || e.name.toLowerCase().includes(f));
@@ -37,7 +38,7 @@ const rows = computed(() => {
         if (a.dir !== b.dir) return a.dir ? -1 : 1; // 文件夹始终在前
         if (sortKey.value === 'size' && a.size !== b.size) return (a.size - b.size) * dir;
         if (sortKey.value === 'mtime' && a.mtime !== b.mtime) return (a.mtime - b.mtime) * dir;
-        return a.name.localeCompare(b.name, 'zh-CN', { numeric: true }) * dir;
+        return nameCollator.compare(a.name, b.name) * dir;
     });
 });
 watch(

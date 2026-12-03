@@ -39,7 +39,17 @@ function roots(getPath) {
                 /* 无此盘 */
             }
         }
-    } else places.push({ name: '根目录', path: '/', kind: 'drive' });
+    } else {
+        places.push({ name: '根目录', path: '/', kind: 'drive' });
+        // 外接磁盘、U 盘挂载的位置（存在才列出）
+        for (const p of process.platform === 'darwin' ? ['/Volumes'] : [path.join('/media', require('os').userInfo().username), '/media', '/mnt']) {
+            try {
+                if (fs.statSync(p).isDirectory() && !places.some((x) => x.path === p)) places.push({ name: p === '/Volumes' ? '外接磁盘' : p, path: p, kind: 'drive' });
+            } catch {
+                /* 没有 */
+            }
+        }
+    }
     return places;
 }
 

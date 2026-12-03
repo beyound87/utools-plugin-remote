@@ -465,6 +465,7 @@ export function useRemoteSession(options = {}) {
                 let still = Date.now();
                 while (session && pending() + activeCount() > limit) {
                     if (state.stage !== 'connected' || connectGen !== jobGen) throw new Error('连接已断开，已停止');
+                    if (folderJobCancelled) throw new Error('已全部取消');
                     // 进度也算“有动静”：单个大文件传好几分钟时数量不变但字节在涨，不能当成卡住
                     const bytes = state.transfers.reduce((sum, t) => sum + (['receiving', 'sending'].includes(t.state) ? t.done || 0 : 0), 0);
                     const now = `${pending()}|${activeCount()}|${job.allow.size}|${bytes}`;
@@ -476,8 +477,10 @@ export function useRemoteSession(options = {}) {
             failed: () => failed
         };
     }
+    let folderJobCancelled = false; // “全部取消”：正在进行的文件夹上传 / 下载 / 同步在下一批前停下
     async function syncFolder(direction, localDir, remoteDir) {
         if (state.sync?.busy) return;
+        folderJobCancelled = false; // 新任务：之前的取消不再算数
         if (!session || state.stage !== 'connected' || state.mode !== 'full' || !options.localFiles?.walk) return;
         if (!allowed('files')) return;
         if (!allowed('browse') || !allowed('files') || !can('folderSync')) return;
@@ -510,6 +513,7 @@ export function useRemoteSession(options = {}) {
             const pull = direction === 'pull' ? pullTracker(tag) : null;
             for (let i = 0; i < changed.length; i += SYNC_BATCH) {
                 if (!session || state.stage !== 'connected') throw new Error('连接已断开');
+                if (folderJobCancelled) throw new Error('已全部取消');
                 state.sync = { direction, busy: true, text: `正在${direction === 'push' ? '上传' : '下载'}：${Math.min(i + SYNC_BATCH, changed.length)} / ${changed.length} 个文件${skipNote}` };
                 for (const e of changed.slice(i, i + SYNC_BATCH)) {
                     if (direction === 'push') sendRetryable(() => ({ ...options.localFiles.reader(joinRemote(localDir, e.rel, e.name, local.sep)), dir: remoteDir, rel: e.rel || undefined, tag }));
@@ -534,6 +538,7 @@ export function useRemoteSession(options = {}) {
     /** 整个文件夹下载到本机（保留子目录结构；同名文件自动改名，不覆盖） */
     async function downloadFolder(remoteDir, localDir) {
         if (state.sync?.busy) return notice('上一个文件夹任务还没完成');
+        folderJobCancelled = false; // 新任务：之前的取消不再算数
         if (!session || state.stage !== 'connected' || state.mode !== 'full' || !options.createSink || typeof localDir !== 'string') return; // 空字符串：存到文件接收目录
         if (!allowed('browse') || !allowed('files') || !can('fileManager')) return;
         const folder = safeFileName(lastSegment(remoteDir));
@@ -549,6 +554,7 @@ export function useRemoteSession(options = {}) {
             const pull = pullTracker(tag);
             for (let i = 0; i < remote.entries.length; i += SYNC_BATCH) {
                 if (!session || state.stage !== 'connected') throw new Error('连接已断开');
+                if (folderJobCancelled) throw new Error('已全部取消');
                 state.sync = { direction: 'pull', busy: true, text: `正在下载「${folder}」：${Math.min(i + SYNC_BATCH, remote.entries.length)} / ${remote.entries.length} 个文件` };
                 for (const e of remote.entries.slice(i, i + SYNC_BATCH)) pull.get(joinRemote(remoteDir, e.rel, e.name, sep), rel(e), `${safeRelPath(rel(e))}/${safeFileName(e.name)}`.toLowerCase());
                 await pull.wait(SYNC_BATCH / 2);
@@ -564,6 +570,7 @@ export function useRemoteSession(options = {}) {
     /** 本机整个文件夹上传到对方指定文件夹（保留子目录结构） */
     async function uploadFolder(localPath, remoteDir) {
         if (state.sync?.busy) return notice('上一个文件夹任务还没完成');
+        folderJobCancelled = false; // 新任务：之前的取消不再算数
         if (!hub || !session || state.mode !== 'full' || !options.localFiles?.walk || !remoteDir) return;
         if (!allowed('files')) return;
         if (!allowed('files')) return;
@@ -576,6 +583,7 @@ export function useRemoteSession(options = {}) {
             const ids = new Set();
             for (let i = 0; i < local.entries.length; i += SYNC_BATCH) {
                 if (!session || state.stage !== 'connected') throw new Error('连接已断开');
+                if (folderJobCancelled) throw new Error('已全部取消');
                 state.sync = { direction: 'push', busy: true, text: `正在上传「${folder}」：${Math.min(i + SYNC_BATCH, local.entries.length)} / ${local.entries.length} 个文件` };
                 for (const e of local.entries.slice(i, i + SYNC_BATCH)) ids.add(sendRetryable(() => ({ ...options.localFiles.reader(joinRemote(localPath, e.rel, e.name, local.sep)), dir: remoteDir, rel: e.rel ? `${folder}/${e.rel}` : folder }))); // 失败可在传输列表重试
                 await waitQuiet(SYNC_BATCH / 2);
@@ -2007,6 +2015,11 @@ export function useRemoteSession(options = {}) {
         },
         markChatRead: () => (state.unread = 0),
         cancelFile: (id) => hub?.cancel(id),
+        /** 全部取消：排队和正在传的文件都取消，正在进行的文件夹任务也停下 */
+        cancelAllFiles() {
+            if (state.sync?.busy) folderJobCancelled = true;
+            for (const t of state.transfers || []) if (['queued', 'waiting', 'sending', 'receiving', 'paused'].includes(t.state)) hub?.cancel(t.id);
+        },
         clearFiles: () => hub?.clearFinished(),
         pushClipboard,
         sendClipboard,

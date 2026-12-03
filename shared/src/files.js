@@ -297,7 +297,12 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
     function armIdle(t) {
         clearTimeout(t.idle);
         if (t.held || t.heldByPeer) return; // 暂停中：不按“长时间没有数据”中止
-        t.idle = setTimeout(() => failIncoming(t, '传输超时：长时间没有收到数据', true, true), IDLE_TIMEOUT_MS);
+        const armedAt = Date.now();
+        t.idle = setTimeout(() => {
+            // 页面在后台或刚被冻结过（定时器晚了很久才触发）：不是对方没发，是本机暂停了；重新计时
+            if (globalThis.document?.hidden || Date.now() - armedAt > IDLE_TIMEOUT_MS + 5000) return armIdle(t);
+            failIncoming(t, '传输超时：长时间没有收到数据', true, true);
+        }, IDLE_TIMEOUT_MS);
     }
 
     function failIncoming(t, error, notify = true, keepPartial = false) {

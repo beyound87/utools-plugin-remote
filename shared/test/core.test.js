@@ -81,7 +81,7 @@ test('file transfer: safe names and strict chunk reassembly', async () => {
     assert.equal(safeFileName('../../etc/passwd'), 'passwd');
     assert.equal(safeFileName('con.txt'), '_con.txt');
     assert.equal(safeFileName('.env'), '.env'); // 点开头的正常文件名保留
-    assert.equal(safeFileName('..'), '_');
+    assert.equal(safeFileName('..'), '未命名文件'); // 与接收端 cleanName 一致：结尾的点会被去掉
     assert.equal(safeFileName('a<b>:c?.txt'), 'a_b__c_.txt');
     assert.equal(safeFileName(''), '未命名文件');
     assert.ok(safeFileName('x'.repeat(300) + '.pdf').endsWith('.pdf'));

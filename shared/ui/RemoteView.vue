@@ -640,6 +640,72 @@ function measureStage() {
     if (el) stageSize.value = { w: el.clientWidth, h: el.clientHeight };
 }
 const splitStyle = computed(() => (splitOn.value && state.value.screen === 'all' && splitMain.value ? cropStyle(stageSize.value, videoSize.value, splitMain.value) : null));
+// ---------- 超级桌面：对方的程序窗口各开一个本机窗口（共用同一路画面按窗口位置裁切，不增加流量；操作照常发给对方） ----------
+const appWins = ref([]); // [{ id, name, rect, win, target }]
+const canAppWins = computed(() => Boolean(props.canMini) && !props.touch && state.value.platform === 'win32' && typeof window.open === 'function' && !String(state.value.screen || '').startsWith('window:') && state.value.screen !== 'super');
+function openAppWindow(item) {
+    if (appWins.value.some((x) => x.id === item.id)) return;
+    const w = window.open('', `uremote-app-${splitTag}-${appWins.value.length + 1}-${Date.now().toString(36)}`, 'width=1100,height=720,resizable=yes');
+    if (!w || !w.document) return props.remote.notify('当前环境不允许弹出新窗口');
+    const doc = w.document;
+    doc.open();
+    doc.write('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
+    doc.close();
+    const baseEl = doc.createElement('base');
+    baseEl.href = location.href;
+    doc.head.appendChild(baseEl);
+    for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) doc.head.appendChild(node.cloneNode(true));
+    for (const attr of document.documentElement.attributes) doc.documentElement.setAttribute(attr.name, attr.value);
+    doc.title = `${item.name || tr('程序窗口')} - ${props.title || tr('远程')}`;
+    doc.body.style.cssText = 'margin:0;background:#000;overflow:hidden';
+    const mount = doc.createElement('div');
+    doc.body.appendChild(mount);
+    const entry = { id: item.id, name: item.name, rect: { x: item.x, y: item.y, w: item.w, h: item.h }, win: w, target: mount };
+    w.addEventListener('pagehide', () => closeAppWindow(entry, false));
+    w.addEventListener('focus', onWindowFocus);
+    w.addEventListener('blur', onWindowBlur);
+    w.addEventListener('keydown', onHotkey, true);
+    appWins.value = [...appWins.value, entry];
+    if (!viewOnly.value) props.remote.focusWindow?.(item.id); // 把对方这个窗口切到最前面：裁出来的才是它本身，不会被别的窗口挡住
+}
+function closeAppWindow(entry, closeWin = true) {
+    appWins.value = appWins.value.filter((x) => x.id !== entry.id);
+    if (closeWin) {
+        try {
+            entry.win.close();
+        } catch {
+            /* 已关闭 */
+        }
+    }
+}
+function closeAllAppWindows() {
+    for (const e of [...appWins.value]) closeAppWindow(e);
+}
+// 打开着的窗口：每 1.5 秒同步一次对方窗口的位置（对方拖动、缩放窗口后跟着变）
+let appPoll = null;
+watch(
+    () => appWins.value.length > 0 && connected.value,
+    (on) => {
+        clearInterval(appPoll);
+        appPoll = on ? setInterval(() => props.remote.requestWinRects?.(), 1500) : null;
+    }
+);
+watch(
+    () => state.value.winRects,
+    (list) => {
+        for (const e of appWins.value) {
+            const r = (list || []).find((x) => x.id === e.id);
+            if (r && (r.x !== e.rect.x || r.y !== e.rect.y || r.w !== e.rect.w || r.h !== e.rect.h)) e.rect = { x: r.x, y: r.y, w: r.w, h: r.h };
+        }
+    }
+);
+// 断开、换到单窗口 / 超级屏：裁切不再对应，关掉这些窗口
+watch(canAppWins, (ok) => !ok && closeAllAppWindows());
+watch(connected, (ok) => !ok && closeAllAppWindows());
+onBeforeUnmount(() => {
+    clearInterval(appPoll);
+    closeAllAppWindows();
+});
 function screenName(id) {
     return (state.value.screens || []).find((s) => s.id === id)?.name || '屏幕';
 }
@@ -1443,7 +1509,8 @@ const visibleTransfers = computed(() => {
     if (list.length <= 120) return list;
     const order = { sending: 0, receiving: 0, waiting: 1, paused: 2, queued: 3 }; // 正在传的不被排队的挤出前 50 条
     const active = transfers.value.filter((t) => t.state in order).sort((a, b) => order[a.state] - order[b.state]);
-    const rest = list.filter((t) => !active.includes(t));
+    const activeSet = new Set(active);
+    const rest = list.filter((t) => !activeSet.has(t)); // 几千个文件时 includes 逐个比是 O(n²)，每次刷新都卡
     return [...active.slice(0, 50), ...[...rest.filter((t) => t.state !== 'done'), ...rest.filter((t) => t.state === 'done')].slice(0, 100)]; // 失败的排在已完成前面，不被挤出列表
 });
 function startAnnotate() {
@@ -2242,6 +2309,9 @@ function dragBall(event) {
         <!-- 面板 -->
         <div v-if="fmInline && fmDocked" class="fm-split" :style="{ right: fmWidth - 3 + 'px' }" :title="tr('拖动调整宽度')" @pointerdown="dragFmSplit"></div>
         <FileManager v-if="fmInline" :class="{ docked: fmDocked }" :style="fmDocked ? { width: fmWidth + 'px' } : null" :remote="remote" :dual="dual" :can-reveal="canReveal" :lock="lock" :percent="percent" :line="transferLine" :can-pop="canDetach" @pop="popFm" @close="fmOpen = false" @reveal="(p) => emit('reveal', p)" />
+        <Teleport v-for="aw in appWins" :key="'app-' + aw.id" :to="aw.target">
+            <ScreenCrop :stream="isRef(remote.stream) ? remote.stream.value : remote.stream" :rect="aw.rect" :remote="remote" :win="aw.win" :enabled="() => connected && !viewOnly" :prefs="() => viewPrefs" :cursor="viewOnly ? 'default' : cursorMode === 'remote' ? 'default' : cursorMode" />
+        </Teleport>
         <Teleport v-for="sw in splitWins" :key="sw.id" :to="sw.target">
             <ScreenCrop :stream="isRef(remote.stream) ? remote.stream.value : remote.stream" :rect="sw.rect" :remote="remote" :win="sw.win" :enabled="() => connected && !viewOnly" :prefs="() => viewPrefs" :cursor="viewOnly ? 'default' : cursorMode === 'remote' ? 'default' : cursorMode" />
         </Teleport>
@@ -2268,6 +2338,15 @@ function dragBall(event) {
                         </button>
                     </div>
                 </template>
+                </template>
+                <template v-if="panel === 'view' && canAppWins">
+                    <div class="row"><span class="panel-title grow">{{ tr('超级桌面') }}</span><button class="btn soft sm" @click="remote.requestWinRects?.()">{{ state.winRects?.length ? tr('刷新') : tr('列出程序窗口') }}</button></div>
+                    <p class="hint">{{ tr('把对方的某个程序单独开成本机窗口，像本机程序一样摆放和操作（不增加流量）') }}</p>
+                    <div v-if="state.winRects?.length" class="win-list">
+                        <button v-for="w in state.winRects" :key="w.id" class="win-item" :class="{ on: appWins.some((x) => x.id === w.id) }" :title="w.name" @click="appWins.some((x) => x.id === w.id) ? closeAppWindow(appWins.find((x) => x.id === w.id)) : openAppWindow(w)">
+                            <span class="win-ico">{{ winInitial(w.name) }}</span><span class="ellipsis grow">{{ w.name }}</span><small>{{ appWins.some((x) => x.id === w.id) ? tr('关闭') : tr('单独打开') }}</small>
+                        </button>
+                    </div>
                 </template>
                 <template v-if="panel === 'view'">
                 <div class="panel-title">{{ tr('画质') }}</div>

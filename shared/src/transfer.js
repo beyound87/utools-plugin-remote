@@ -23,19 +23,19 @@ export function safeRelPath(rel) {
 /** 清理文件名：去掉路径与控制字符，保留扩展名；空名用默认名 */
 export function safeFileName(name) {
     let value = String(name ?? '').split(/[\\/]/).pop() || '';
-    value = value.replace(/[\u0000-\u001f<>:"|?*]/g, '_').trim();
+    value = value.replace(/[\u0000-\u001f<>:"|?*]/g, '_').replace(/[. ]+$/, '').trim(); // 与接收端一致：Windows 会去掉结尾的点和空格
     if (/^\.+$/.test(value)) value = '_'; // 只拦 . 和 ..；.env、.gitignore 保留原名（登录脚本等危险点文件由接收端写入保护拦截）
     // Windows 保留名
     if (/^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(value)) value = `_${value}`;
-    // 长度上限：200 个字符且 UTF-8 不超过 240 字节（Linux / macOS 文件名上限 255 字节，中文一个字占 3 字节）；按完整字符截断，不劈开 emoji
-    if (value.length > MAX_NAME || new TextEncoder().encode(value).length > 240) {
+    // 长度上限：200 个字符且 UTF-8 不超过 200 字节（与接收端一致，留出临时文件后缀的位置）；按完整字符截断，不劈开 emoji
+    if (value.length > MAX_NAME || new TextEncoder().encode(value).length > 200) {
         const dot = value.lastIndexOf('.');
         const ext = dot > 0 && value.length - dot <= 16 ? value.slice(dot) : '';
         let base = '';
         let bytes = new TextEncoder().encode(ext).length;
         for (const ch of value.slice(0, value.length - ext.length)) {
             const b = new TextEncoder().encode(ch).length;
-            if (bytes + b > 240 || base.length + ch.length + ext.length > MAX_NAME) break;
+            if (bytes + b > 200 || base.length + ch.length + ext.length > MAX_NAME) break;
             base += ch;
             bytes += b;
         }

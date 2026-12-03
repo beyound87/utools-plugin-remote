@@ -1935,5 +1935,15 @@ export default {
     '目标磁盘是只读的': 'The target disk is read-only',
     '同时打开的文件太多，请稍后重试': 'Too many open files; try again later',
     '不能跨磁盘移动，请改用复制': 'Cannot move across disks; copy instead',
-    '磁盘不可用（可能是空光驱、读卡器或已断开的网络盘）': 'Disk not available (empty drive, card reader, or disconnected network drive)'
+    '磁盘不可用（可能是空光驱、读卡器或已断开的网络盘）': 'Disk not available (empty drive, card reader, or disconnected network drive)',
+    '超级桌面': 'Super desktop',
+    '列出程序窗口': 'List app windows',
+    '把对方的某个程序单独开成本机窗口，像本机程序一样摆放和操作（不增加流量）': 'Open a remote app in its own local window, arrange and use it like a local app (no extra traffic)',
+    '单独打开': 'Open',
+    '程序窗口': 'App window',
+    '当前环境不允许弹出新窗口': 'Pop-up windows are not allowed here',
+    '{a}发来 {b} 个文件，已保存到接收文件夹': '{a} sent {b} files; saved to the receive folder',
+    '全部取消': 'Cancel all',
+    '取消所有排队和正在传的文件（含正在进行的文件夹任务）': 'Cancel all queued and active transfers (including folder jobs in progress)',
+    '已全部取消': 'All canceled'
 };

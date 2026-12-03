@@ -1264,6 +1264,19 @@ function createSessionFiles(entry) {
         onUpdate: (list) => {
             entry.transfers = list.map((t) => ({ ...t, sid: entry.sid }));
             syncTransfers();
+            // 收到的普通文件（不含剪贴板、打印）：保存好后提示本机用户
+            entry.notified = entry.notified || new Set();
+            const fresh = list.filter((t) => t.dir === 'in' && t.state === 'done' && !t.purpose && !t.print && !entry.notified.has(t.id));
+            if (fresh.length) {
+                for (const t of fresh) entry.notified.add(t.id);
+                entry.receivedCount = (entry.receivedCount || 0) + fresh.length;
+                clearTimeout(entry.receivedTimer);
+                entry.receivedTimer = setTimeout(() => {
+                    const n = entry.receivedCount;
+                    entry.receivedCount = 0;
+                    notify(`${entry.caller?.name || '对方'}发来 ${n} 个文件，已保存到接收文件夹`);
+                }, 5000);
+            }
         }
     });
 }

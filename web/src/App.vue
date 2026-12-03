@@ -23,6 +23,24 @@ watch(step, (v) => v === 'password' && nextTick(() => pwdInput.value?.focus()));
 const error = ref('');
 // 会话对象不能深度响应化（其中的 stream 是 shallowRef，会被自动解包）
 const remote = shallowRef(null);
+// 手机上传、接收文件时不让屏幕自动熄灭（熄屏后网页被挂起，传输会中断）；传完或页面切到后台即释放
+let transferWake = null;
+watch(
+    () => Boolean(remote.value?.state.transfers?.some((t) => ['queued', 'waiting', 'sending', 'receiving'].includes(t.state))),
+    async (busy) => {
+        if (busy && !transferWake && document.visibilityState === 'visible') {
+            try {
+                transferWake = await navigator.wakeLock?.request('screen');
+                transferWake?.addEventListener?.('release', () => (transferWake = null));
+            } catch {
+                /* 浏览器不支持或不允许 */
+            }
+        } else if (!busy && transferWake) {
+            transferWake.release().catch(() => {});
+            transferWake = null;
+        }
+    }
+);
 const touch = window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window;
 const darkQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
 const applied = ref(applyAppearance(store.appearance, darkQuery?.matches));

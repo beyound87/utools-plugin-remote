@@ -261,6 +261,7 @@ const canRetry = (t) => ['failed', 'canceled', 'paused'].includes(t.state) && pr
                 <b>{{ tr('传输队列') }}</b>
                 <span class="hint">{{ active.length ? `${active.length} 个进行中 · 剩余 ${formatBytes(totalLeft)}` : transfers.length ? `${transfers.length} 条记录` : tr('还没有传输') }}</span>
                 <span class="grow"></span>
+                <span v-if="active.length > 1 || state.sync?.busy" class="btn soft sm" role="button" :title="tr('取消所有排队和正在传的文件（含正在进行的文件夹任务）')" @click.stop="remote.cancelAllFiles?.()">{{ tr('全部取消') }}</span>
                 <span v-if="failed.length" class="btn soft sm warn-text" role="button" @click.stop="retryAll">{{ tr('全部重试（') }}{{ failed.length }}）</span>
                 <span v-if="transfers.length > active.length" class="btn soft sm" role="button" @click.stop="remote.clearFiles()">{{ tr('清除已结束') }}</span>
                 <Icon class="chev" :class="{ up: !queueOpen }" name="chevron-down" size="14" />
