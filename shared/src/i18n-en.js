@@ -1829,5 +1829,6 @@ export default {
     '现在开启隐私屏': 'Turn on privacy screen now',
     '对方电脑没有能打印 PDF 的程序（如 Adobe Reader、WPS）': 'The other computer has no app that can print PDF (e.g. Adobe Reader, WPS)',
     '选择文件，直接用对方电脑的默认打印机打印（支持 PDF、文本和图片；Office 文档请先另存为 PDF）': 'Pick files to print on the other computer\'s default printer (PDF, text and images; save Office documents as PDF first)',
-    '「{name}」不能远程打印（支持 PDF、文本和图片；Office 文档请先另存为 PDF）': '"{name}" can\'t be printed remotely (PDF, text and images; save Office documents as PDF first)'
+    '「{name}」不能远程打印（支持 PDF、文本和图片；Office 文档请先另存为 PDF）': '"{name}" can\'t be printed remotely (PDF, text and images; save Office documents as PDF first)',
+    '已填好设备码 {code}，确认是你要连接的电脑后点“连接”': 'Device ID {code} is filled in. Make sure it is the computer you want, then tap Connect'
 };

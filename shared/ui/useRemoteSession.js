@@ -7,7 +7,7 @@ import { createFileHub, blobSource, downloadSink, downloadLimit, CLIPBOARD_IMAGE
 import { safeFileName, safeRelPath } from '../src/transfer.js';
 import { clipboardHtmlFits } from '../src/protocol.js';
 // 对方主动推送时拒收的文件类型（可执行程序、脚本、快捷方式）
-const UNSOLICITED_BLOCK = /\.(exe|dll|com|scr|msi|msc|pif|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|lnk|url|reg|cpl|jar|sh|command|app|appimage|desktop)$/i;
+const UNSOLICITED_BLOCK = /\.(exe|dll|com|scr|msi|msp|msc|pif|bat|cmd|ps1|psm1|ps1xml|vbs|vbe|js|mjs|cjs|jse|wsf|wsh|hta|lnk|url|reg|cpl|inf|scf|jar|sh|command|app|appimage|desktop|py|pyw|asar|node|chm|iso|img|vhdx?|application|appx|msix|gadget|docm|xlsm|pptm)$/i;
 import { sessionTier, tierHas, requiredTierName, FEATURE_NAMES } from '../src/entitlement.js';
 import { viewPrefs } from './viewPrefs.js';
 import { REQUEST_PASSWORD } from '../src/auth.js';
@@ -106,6 +106,8 @@ export function useRemoteSession(options = {}) {
     let lastParams = null;
     const CURSOR_SHAPES = new Set(['default', 'text', 'wait', 'crosshair', 'nwse-resize', 'nesw-resize', 'ew-resize', 'ns-resize', 'move', 'not-allowed', 'pointer', 'progress', 'help', 'none']);
     let chatSeq = 0; // 聊天消息序号（只增不减）
+    /** 有鼠标的设备（电脑）：才请求本机绘制光标。手机 / 平板触控时屏幕上没有本机光标，对方的光标不能藏 */
+    const finePointer = () => (typeof matchMedia === 'function' ? matchMedia('(any-pointer: fine)').matches : true) && !options.touch;
     let autoPrivacyDone = false; // 本窗口已自动开过隐私屏
     let disposed = false; // 用户已关闭：之后迟到的 connect 一律不执行
     let everConnected = false;
@@ -1208,7 +1210,9 @@ export function useRemoteSession(options = {}) {
                     if (job?.remoteDir) incomingRetry.set(offer.id, { path: joinRemote(job.remoteDir, String(offer.rel || '').split('/').slice(job.relStrip ?? 1).join('/'), offer.name, job.sep), localDir: dir, rel: offer.rel || '', replace: job?.replace !== false });
                     return options.createSink({ ...offer, localDir: dir, replace: job?.replace !== false });
                 }
-                const target = offer.tag ? downloadTargets.get(offer.tag) : null;
+                let target = offer.tag ? downloadTargets.get(offer.tag) : null;
+                // 标签对上了，文件名也得是自己点的那个文件（恶意被控端可能借标签塞别的文件）
+                if (target?.path && String(offer.name || '') !== String(target.path).split(/[\\/]/).pop()) target = null;
                 // 不是自己请求的、对方主动推过来的程序 / 脚本：一律拒收（防止被诱导运行；要这类文件请在文件管理里自己下载）
                 if (!target && !offer.purpose && UNSOLICITED_BLOCK.test(String(offer.name || '').replace(/[. ]+$/, ''))) throw new Error('对方主动发来的程序或脚本文件已拒收；如确实需要，请在文件管理里自己下载');
                 const localDir = target?.dir || null;
@@ -1289,7 +1293,7 @@ export function useRemoteSession(options = {}) {
                         state.secureDesktop = message.secure === true;
                     }
                     if (message.type === 'session-ready') state.authKind = message.authKind === 'fixed' ? 'fixed' : 'other';
-                    if (message.type === 'session-ready' && state.mode === 'full' && viewPrefs.cursor === 'remote') session.sendControl({ type: 'cursor-mode', local: true }); // 本机绘制对方光标（对方不支持时没有回应，保持原样）
+                    if (message.type === 'session-ready' && state.mode === 'full' && viewPrefs.cursor === 'remote' && finePointer()) session.sendControl({ type: 'cursor-mode', local: true }); // 本机绘制对方光标（对方不支持时没有回应，保持原样）
                     if (message.type === 'session-ready') state.apps = Array.isArray(message.apps) ? message.apps.filter((a) => typeof a === 'string').slice(0, 30) : [];
                     if (message.type === 'session-ready' && videoHolds.size && !state.recording) session.sendControl({ type: 'video-pause', paused: true }); // 重连后保持暂停状态
                     // 同一 uTools 账号的电脑：自动互加“我的设备”（只用于互相列出，不授予免密）
@@ -1799,6 +1803,7 @@ export function useRemoteSession(options = {}) {
         /** 开 / 关本机绘制对方光标（切换光标偏好、进出游戏模式时） */
         setLocalCursor(on) {
             if (!session || state.stage !== 'connected' || state.mode !== 'full') return;
+            if (on && !finePointer()) return; // 手机 / 平板没有本机光标：必须保留画面里对方的光标
             if (!on) state.localCursor = false;
             session.sendControl({ type: 'cursor-mode', local: Boolean(on) });
         },

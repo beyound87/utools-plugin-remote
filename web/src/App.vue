@@ -85,7 +85,8 @@ onMounted(() => {
         hubPwd.value = true; // 设备中心风格：露出密码框（只设 step 时那里看不到，扫码后还得再点“下一步”）
         if (key) password.value = scanKey = key[1];
         history.replaceState(null, '', location.pathname);
-        if (key) connect(); // 扫码带了一次性口令：直接连接（二维码上写明“扫码即可连接”；对方电脑仍需点允许）
+        // 不自动连接：链接可能是别人发来、指向陌生电脑的。设备码已填好，看一眼再点“连接”（对方电脑仍需点允许）
+        if (key) error.value = t('已填好设备码 {code}，确认是你要连接的电脑后点“连接”', { code: code.value });
     }
 });
 
@@ -135,6 +136,7 @@ function connect(target = code.value) {
     }
     // 浏览器剪贴板：读取需要用户点击触发并授权，写入在页面有焦点时可用；失败时可在剪贴板面板手动复制
     const session = useRemoteSession({
+        touch: Boolean(touch), // 触屏：不请求本机绘制光标（屏幕上没有本机光标，对方的光标不能藏）
         clipboard: {
             read: () => {
                 if (!navigator.clipboard?.readText) throw new Error(t('浏览器不支持读取剪贴板'));

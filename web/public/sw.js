@@ -10,7 +10,7 @@ self.addEventListener('install', (event) => {
     event.waitUntil(
         (async () => {
             const cache = await caches.open(CACHE);
-            await cache.addAll(['/', '/manifest.webmanifest']);
+            await cache.addAll([new Request('/', { cache: 'reload' }), new Request('/manifest.webmanifest', { cache: 'reload' })]); // 绕过 HTTP 缓存，免得预缓存旧页面
             // 首页引用的脚本与样式也先缓存：首次打开后马上断网也能用
             const html = await (await cache.match('/'))?.text();
             const assets = [...new Set([...(html || '').matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];
@@ -73,17 +73,16 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(request.url);
     if (request.method !== 'GET' || url.origin !== self.location.origin) return;
     if (request.mode === 'navigate') {
-        event.respondWith(
-            fetch(request)
-                .then((response) => {
-                    if (response.ok && url.pathname === '/') {
-                        const copy = response.clone();
-                        caches.open(CACHE).then((cache) => cache.put('/', copy));
-                    }
-                    return response;
-                })
-                .catch(() => caches.match('/'))
-        );
+        const network = fetch(request).then((response) => {
+            if (response.ok && url.pathname === '/') {
+                const copy = response.clone();
+                caches.open(CACHE).then((cache) => cache.put('/', copy));
+            }
+            return response;
+        });
+        // 弱网时 4 秒还没回应：先显示缓存的页面（网络回来后下次打开就是新的），不让人对着白屏等
+        const fallback = new Promise((resolve) => setTimeout(() => caches.match('/').then((cached) => cached && resolve(cached)), 4000));
+        event.respondWith(Promise.race([network.catch(() => caches.match('/')), fallback]));
         return;
     }
     if (url.pathname.startsWith('/assets/')) {

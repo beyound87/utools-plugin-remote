@@ -377,6 +377,8 @@ export class DeviceRoom extends DurableObject {
                 server.close(4000, refusal);
             } else {
                 const sid = randomId(12);
+                // 先同步登记（含 IP）：等身份校验（await）期间并发进来的连接也算进名额，不能绕过“每 IP 3 个”
+                server.serializeAttachment({ role: 'controller', code, sid, at: Date.now(), ip: (request.headers.get('CF-Connecting-IP') || '').slice(0, 45) });
                 server.serializeAttachment({ role: 'controller', code, sid, at: Date.now(), ...(await callerInfo(request, url, code, this.env, (sig, ts) => this.claimSig(sig, ts))) });
                 await this.scheduleAlarm(Date.now() + CONTROLLER_IDLE_MS + 1000);
                 await this.startSession(server, sid);

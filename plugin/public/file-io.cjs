@@ -74,7 +74,14 @@ PROTECTED_DIRS.push(
     /[\\/]\.kde4?[\\/](share[\\/])?autostart([\\/]|$)/i,
     /[\\/]\.local[\\/](share[\\/]applications|bin)([\\/]|$)/i,
     // Office 启动时自动加载的位置、Windows 应用别名目录（放进去的程序会被自动运行或优先执行）
-    /[\\/]microsoft[\\/](word[\\/]startup|excel[\\/]xlstart|addins|templates|windowsapps)([\\/]|$)/i
+    /[\\/]microsoft[\\/](word[\\/]startup|excel[\\/]xlstart|addins|templates|windowsapps)([\\/]|$)/i,
+    // 解释器 / 工具启动时自动加载执行的位置（写进去等于能执行代码）
+    /[\\/](python[^\\/]*[\\/])?(lib[\\/])?site-packages([\\/]|$)/i,
+    /[\\/](windows)?powershell[\\/]modules([\\/]|$)/i,
+    /[\\/]\.config[\\/](git|nvim|gh|gcloud)([\\/]|$)/i,
+    /[\\/]\.(aws|kube|cargo|docker|gnupg|oh-my-zsh|vim)([\\/]|$)/i,
+    /([\\/]appdata[\\/]roaming|[\\/]library[\\/]application support|[\\/]\.config)[\\/](code|cursor|code - insiders)[\\/]user([\\/]|$)/i, // VS Code / Cursor 的设置（可配置启动时执行的任务）
+    /[\\/]mozilla[\\/]firefox[\\/]profiles([\\/]|$)/i
 );
 /** 远程新建文件：插件 / 扩展类文件不能放进有程序的文件夹（同目录的程序启动时会加载它，等于替换了程序） */
 const LOADABLE_EXT = /\.(dll|ocx|sys|cpl|xll|wll|xlam|dotm|node|asar)$/i;
@@ -102,9 +109,12 @@ const SECRET_DIRS = [
     /[\\/]\.config[\\/](google-chrome|chromium|microsoft-edge|brave)([\\/]|$)/i,
     /[\\/]library[\\/](keychains|cookies)([\\/]|$)/i,
     /[\\/]library[\\/]application support[\\/](google[\\/]chrome|microsoft edge|firefox|brave)/i,
-    /[\\/]microsoft[\\/](credentials|protect|crypto|vault)([\\/]|$)/i
+    /[\\/]microsoft[\\/](credentials|protect|crypto|vault)([\\/]|$)/i,
+    /[\\/]\.config[\\/](gh|gcloud|rclone)([\\/]|$)/i, // 命令行工具登录凭据
+    /[\\/]telegram desktop[\\/]tdata([\\/]|$)/i, // 登录会话
+    /[\\/]library[\\/](safari|containers[\\/]com\.apple\.safari)([\\/]|$)/i
 ];
-const SECRET_FILES = /^(\.(git-credentials|netrc|pgpass|pypirc)|id_(rsa|ed25519|ecdsa|dsa)(\.pub)?)$/i;
+const SECRET_FILES = /^(\.(git-credentials|netrc|pgpass|pypirc|npmrc|yarnrc|pip\.conf)|id_(rsa|ed25519|ecdsa|dsa)(\.pub)?|.*\.(kdbx|kdb|ovpn|pfx|p12|keystore|jks))$/i; // 含密码库、证书、VPN 配置
 /** 可执行文件与脚本：远程不得覆盖、改名、删除已有的（否则可把正常程序换成恶意程序） */
 const EXEC_EXT = /\.(exe|dll|com|scr|msi|msc|pif|bat|cmd|ps1|psm1|vbs|vbe|js|mjs|cjs|jse|wsf|wsh|hta|lnk|url|reg|cpl|sys|jar|sh|command|app|appimage|desktop|asar|node|py|pyw)$/i;
 /** Windows 实际使用的文件名：去掉末尾的点和空格、冒号后的数据流部分（“a.exe.”“a.exe::$DATA” 都指向 a.exe） */

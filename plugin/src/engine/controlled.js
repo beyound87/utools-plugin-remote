@@ -1117,6 +1117,10 @@ function sendSysinfo(entry) {
 
 function onRemoteChat(entry, text) {
     if (typeof text !== 'string' || !text.trim() || entry.broadcast) return; // 演示观众只看，不进聊天
+    const now = Date.now();
+    entry.chatTimes = (entry.chatTimes || []).filter((t) => now - t < 2000);
+    if (entry.chatTimes.length >= 5) return; // 刷屏：2 秒内最多 5 条（每条都要发给提示条窗口）
+    entry.chatTimes.push(now);
     // 同时有多人远程时标明是谁说的
     const many = [...sessions.values()].filter((e) => e.mode && !e.broadcast).length > 1;
     const name = many ? String(entry.caller?.name || (entry.caller?.from ? entry.caller.from.slice(-4) : '对方')).slice(0, 16) : '';
@@ -2363,7 +2367,7 @@ function onSessionControl(entry, message) {
         }
     }
     if (message.type === 'privacy') {
-        if (entry.session.mode !== 'full') return; // 仅查看的人不能开关隐私屏
+        if (entry.session.mode !== 'full' || !entryPerms(entry).input) return; // 仅查看、没有键鼠权限的人不能开关隐私屏
         // 只有完全控制、且本机允许时才能开启
         const want = message.on === true && entry.session.mode === 'full' && !controlled.paused;
         const on = setPrivacy(want);

@@ -1236,9 +1236,11 @@ function onOutside(event) {
     const t = event.target;
     if (t.closest?.('.panel, .fm, .topbar, .dock, .menu, .ball, .ink-bar, .rec-chip, .xfer-chip, .chat-chip, .zoom-chip, .overlay, .keys-bar, .tap-play, .mini-restore, .view-only')) return;
     panel.value = '';
+    swallowUntil = Date.now() + 450; // 触屏：这次触摸随后的 touchstart / touchend 不发给对方
     event.stopPropagation();
     event.preventDefault();
 }
+let swallowUntil = 0;
 function onPanelEsc(event) {
     if (event.key === 'Escape' && panel.value && !document.pointerLockElement) panel.value = '';
 }
@@ -1601,7 +1603,7 @@ function tryPlay() {
 onMounted(() => {
     input = attachInput(video.value, {
         send: (batch) => props.remote.sendInput(batch),
-        enabled: () => connected.value && !viewOnly.value && !panel.value && !annotating.value,
+        enabled: () => connected.value && !viewOnly.value && !panel.value && !annotating.value && Date.now() > swallowUntil,
         touchMode: () => touchMode.value,
         prefs: () => viewPrefs,
         remoteMac: () => state.value.platform === 'darwin',
@@ -1778,6 +1780,18 @@ function selectScreen(id) {
 // 手机虚拟键盘：隐藏输入框接收文字（含中文输入法），以“发送文字”方式输入；退格、回车走按键
 // 同时显示功能键栏：Esc、Tab、方向键、F1~F12，以及可粘住的 Ctrl / Alt / Shift / Win（点一下亮起，配合下一个键组合发送）
 const keysBar = ref(false);
+// 软键盘遮挡的高度（visualViewport 比布局视口矮的部分）：功能键栏上移这么多
+const kbOffset = ref(0);
+function onViewportResize() {
+    const vv = window.visualViewport;
+    kbOffset.value = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+}
+window.visualViewport?.addEventListener('resize', onViewportResize);
+window.visualViewport?.addEventListener('scroll', onViewportResize);
+onBeforeUnmount(() => {
+    window.visualViewport?.removeEventListener('resize', onViewportResize);
+    window.visualViewport?.removeEventListener('scroll', onViewportResize);
+});
 const sticky = ref(new Set());
 const MOD_KEYS = [
     ['ControlLeft', 'Ctrl'],
@@ -1814,8 +1828,18 @@ function onKeyboardInput(event) {
         event.target.value = '';
     }
 }
+function onKeyboardBeforeInput(event) {
+    // 安卓输入法：空输入框里按退格，keydown 常给不出 Backspace（key=Unidentified），这里兜底
+    if (event.inputType === 'deleteContentBackward' && !event.target.value) {
+        event.preventDefault();
+        input?.sendShortcut(['Backspace']);
+    }
+}
 function onKeyboardKey(event) {
-    if (event.key === 'Backspace' && !event.target.value) input?.sendShortcut(['Backspace']);
+    if ((event.key === 'Backspace' || event.keyCode === 8) && !event.target.value) {
+        event.preventDefault();
+        input?.sendShortcut(['Backspace']);
+    }
     else if (event.key === 'Enter') {
         event.preventDefault();
         input?.sendShortcut(['Enter']);
@@ -1867,10 +1891,21 @@ watch(connected, (on) => {
 });
 onMounted(wakeBall);
 onBeforeUnmount(() => clearTimeout(ballIdleTimer));
+/** 刘海 / 状态栏 / 圆角的安全区（iPhone 全屏 PWA 下悬浮球不能落进去） */
+function safeInsets() {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.appendChild(probe);
+    const cs = getComputedStyle(probe);
+    const out = { top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0, bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0 };
+    probe.remove();
+    return out;
+}
 function clampBall() {
     const b = ball.value;
-    const x = b.x == null ? null : Math.min(window.innerWidth - 52, Math.max(4, b.x));
-    const y = Math.min(window.innerHeight - 52, Math.max(4, b.y));
+    const inset = safeInsets();
+    const x = b.x == null ? null : Math.min(window.innerWidth - 52 - inset.right, Math.max(4 + inset.left, b.x));
+    const y = Math.min(window.innerHeight - 52 - inset.bottom, Math.max(4 + inset.top, b.y));
     if (x !== b.x || y !== b.y) ball.value = { x, y };
 }
 window.addEventListener('resize', clampBall);
@@ -2123,7 +2158,7 @@ function dragBall(event) {
                 <div class="hint pad">{{ tr(PRESET_LIST.find((p) => p[0] === state.preset)?.[2] || '') }}</div>
                 <div class="panel-title">{{ tr('显示方式') }}</div>
                 <div class="presets">
-                    <button v-for="m in VIEW_MODES" :key="m[0]" :class="{ on: viewMode === m[0] }" @click="setView(m[0])">{{ tr(m[1]) }}</button>
+                    <button v-for="m in VIEW_MODES.filter((v) => !touch || v[0] !== 'original')" :key="m[0]" :class="{ on: viewMode === m[0] }" @click="setView(m[0])">{{ tr(m[1]) }}</button>
                 </div>
                 <label v-if="canSplit || splitOn" class="check" :title="tr('对方每块屏各开一个窗口（一路连接，不增加流量）；与超级屏不能同时使用')"><input :checked="splitOn" type="checkbox" @change="toggleSplit($event.target.checked)" />{{ tr('每块屏单独窗口（与超级屏互斥）') }}</label>
                 <label v-if="plainScreens > 1 && !splitOn" class="check" :title="tr('对方鼠标移到另一块屏时，画面自动跟过去')"><input :checked="viewPrefs.followScreen" type="checkbox" @change="remote.setFollow($event.target.checked)" />{{ tr('跟随鼠标切换屏幕') }}</label>
@@ -2430,14 +2465,14 @@ function dragBall(event) {
         </div>
 
         <!-- 手机功能键栏 -->
-        <div v-if="touch && keysBar && connected && !viewOnly" class="keys-bar">
+        <div v-if="touch && keysBar && connected && !viewOnly" class="keys-bar" :style="kbOffset ? { bottom: kbOffset + 'px' } : null">
             <button v-for="m in MOD_KEYS" :key="m[0]" class="kb mod" :class="{ on: sticky.has(m[0]) }" @pointerdown.prevent @click="toggleSticky(m[0])">{{ m[0] === 'MetaLeft' && state.platform === 'darwin' ? '⌘' : m[0] === 'AltLeft' && state.platform === 'darwin' ? '⌥' : m[1] }}</button>
             <span class="kb-sep"></span>
             <button v-for="k in FN_KEYS" :key="k[0]" class="kb" @pointerdown.prevent @click="sendKey(k[0])">{{ tr(k[1]) }}</button>
             <button class="kb close" @pointerdown.prevent @click="(keysBar = false), keyboardInput?.blur()">{{ tr('收起') }}</button>
         </div>
         <!-- 手机虚拟键盘（隐藏输入框） -->
-        <input v-if="touch" ref="keyboardInput" class="kb-input" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" @input="onKeyboardInput" @compositionend="onKeyboardInput" @keydown="onKeyboardKey" />
+        <input v-if="touch" ref="keyboardInput" class="kb-input" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" @input="onKeyboardInput" @compositionend="onKeyboardInput" @keydown="onKeyboardKey" @beforeinput="onKeyboardBeforeInput" />
     </div>
 </template>
 
@@ -2599,7 +2634,7 @@ button.route:hover { background: var(--surface-2); }
 .keys-bar .kb.mod.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .keys-bar .kb.close { color: var(--text-3); }
 .kb-sep { flex: none; width: 1px; background: var(--border); margin: 4px 2px; }
-.kb-input { position: absolute; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
+.kb-input { position: absolute; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; /* iOS 小于 16px 聚焦会放大页面 */ }
 .row { display: flex; align-items: center; gap: 8px; }
 .grow { flex: 1; min-width: 0; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

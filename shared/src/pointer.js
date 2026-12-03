@@ -277,7 +277,7 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
             touch.lastX = x;
             touch.lastY = y;
             touch.lastDist = dist;
-            touch.moved = true;
+            if (touch.gesture) touch.moved = true; // 只有真的缩放 / 滚动才算移动：1px 抖动不取消双指轻点右键
             return;
         }
         const first = t[0];
@@ -288,9 +288,15 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
             return;
         }
         if (Math.hypot(first.clientX - touch.startX, first.clientY - touch.startY) > TAP_SLOP_PX) {
+            if (!touch.moved) {
+                // 刚越过轻点阈值：从当前位置开始移动（之前的抖动不计入，光标不会先漂一下）
+                touch.lastX = first.clientX;
+                touch.lastY = first.clientY;
+            }
             touch.moved = true;
             if (!touch.dragging) clearTimeout(touch.timer);
         }
+        if (!touch.moved && !touch.dragging) return; // 还在“轻点”范围内：光标不动
         if (touchMode() === 'direct') {
             const point = normalizePoint(video, first.clientX, first.clientY);
             if (point) {
