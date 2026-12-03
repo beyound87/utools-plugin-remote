@@ -199,8 +199,9 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
     function onTouchStart(event) {
         if (touchMode() === 'touch') return realTouch(event);
         event.preventDefault();
-        const t = event.touches;
+        const t = event.targetTouches; // 只算落在画面上的手指（按在右侧滚动条等控件上的不算）
         if (t.length === 1) {
+            if (touch?.dragging) pushRelease(['u', 0]); // 上一次拖动没收尾：先抬起，免得对方一直按着
             const first = t[0];
             touch = { startX: first.clientX, startY: first.clientY, lastX: first.clientX, lastY: first.clientY, startAt: Date.now(), moved: false, dragging: false, fingers: 1 };
             if (touchMode() === 'direct') {
@@ -220,6 +221,11 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
             }, LONG_PRESS_MS);
         } else if (t.length === 2 && touch) {
             clearTimeout(touch.timer);
+            if (touch.dragging) {
+                pushRelease(['u', 0]); // 单指拖动中加了第二根手指：改为双指手势，先松开左键
+                touch.dragging = false;
+                touch.moved = true; // 不再当作双指轻点（右键）
+            }
             touch.fingers = 2;
             touch.lastY = (t[0].clientY + t[1].clientY) / 2;
             touch.lastX = (t[0].clientX + t[1].clientX) / 2;
@@ -258,7 +264,8 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
         if (touchMode() === 'touch') return realTouch(event);
         event.preventDefault();
         if (!touch) return;
-        const t = event.touches;
+        const t = event.targetTouches;
+        if (!t.length) return;
         if (touch.fingers === 2 && t.length >= 2) {
             const x = (t[0].clientX + t[1].clientX) / 2;
             const y = (t[0].clientY + t[1].clientY) / 2;
@@ -326,9 +333,15 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
         event.preventDefault();
         if (!touch) return;
         clearTimeout(touch.timer);
-        if (event.touches.length) return; // 还有手指在屏幕上
+        if (event.type === 'touchcancel') {
+            // 系统手势打断（下拉通知栏等）：无条件收尾，不点击
+            if (touch.dragging) pushRelease(['u', 0]);
+            touch = null;
+            return;
+        }
+        if (event.targetTouches.length) return; // 画面上还有手指
         const quick = Date.now() - touch.startAt < LONG_PRESS_MS;
-        if (touch.dragging) pushNow(['u', 0]);
+        if (touch.dragging) pushRelease(['u', 0]);
         else if (!touch.moved && quick) {
             const button = touch.fingers === 2 ? 2 : 0; // 双指轻点 = 右键
             pushNow(['m', cursor[0], cursor[1]], ['d', button], ['u', button]);
