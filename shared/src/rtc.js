@@ -106,6 +106,22 @@ export function withOpusDtx(sdp) {
     });
 }
 
+/**
+ * 设置本端连接描述：先用调过音频参数的版本（Opus DTX 等，省流量）；部分浏览器（iPhone Safari、一些手机内置浏览器）
+ * 不接受改写过的描述、报 OperationError，这时退回浏览器原样生成的版本（只少了音频省流量，连接不受影响）
+ */
+async function setLocalTuned(pc, desc) {
+    const tuned = withOpusDtx(desc.sdp);
+    if (tuned !== desc.sdp) {
+        try {
+            return await pc.setLocalDescription({ type: desc.type, sdp: tuned });
+        } catch {
+            /* 退回原样 */
+        }
+    }
+    return pc.setLocalDescription({ type: desc.type, sdp: desc.sdp });
+}
+
 /** 画质偏好：流畅（保帧率）/ 均衡 / 画质（保清晰度） */
 export const PRESETS = ['saver', 'smooth', 'balanced', 'quality', 'ultra'];
 /** 带宽上限可选值（kbps，0 = 不限） */
@@ -397,7 +413,7 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
         try {
             pc.restartIce?.();
             const offer = await pc.createOffer({ iceRestart: true });
-            await pc.setLocalDescription({ type: 'offer', sdp: withOpusDtx(offer.sdp) });
+            await setLocalTuned(pc, offer);
             signal.send({ type: 'offer', sdp: pc.localDescription.sdp });
         } catch {
             restarting = false;
@@ -674,10 +690,18 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
 
     (async () => {
         status('connecting', '正在建立线路…');
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription({ type: 'offer', sdp: withOpusDtx(offer.sdp) });
+        let offer = await pc.createOffer();
+        try {
+            await setLocalTuned(pc, offer);
+        } catch (error) {
+            // 部分手机浏览器不接受改过的编码偏好（如去掉 AV1 后残留的重传条目），报 ERROR_CONTENT：清掉偏好、用浏览器默认设置重来一次
+            if (!videoTransceiver.setCodecPreferences) throw error;
+            videoTransceiver.setCodecPreferences([]);
+            offer = await pc.createOffer();
+            await setLocalTuned(pc, offer);
+        }
         signal.send({ type: 'offer', sdp: pc.localDescription.sdp, client: globalThis.matchMedia?.('(pointer: coarse)').matches ? 'mobile' : 'desktop' }); // 告诉对方本端是手机还是电脑：电脑解码能力强，对方可优先用硬件编码的 VP9 / AV1
-    })().catch((error) => end(`无法创建连接（${String(error?.name || error?.message || '未知错误').slice(0, 60)}）`, 'failed', fast ? 'create-fast' : 'create')); // 带上原因；用了低延迟显示时上层会关掉它重试
+    })().catch((error) => end(`无法创建连接（${String(error?.name || '错误')}：${String(error?.message || '').slice(0, 200)}）`, 'failed', fast ? 'create-fast' : 'create')); // 带上浏览器给出的原因；用了低延迟显示时上层会关掉它重试
 
     return {
         pc,
@@ -1507,7 +1531,7 @@ export function createControlledSession(options) {
             if (pc.signalingState !== 'stable') return;
             await pc.setRemoteDescription({ type: 'offer', sdp });
             const answer = await pc.createAnswer();
-            await pc.setLocalDescription({ type: 'answer', sdp: withOpusDtx(answer.sdp) });
+            await setLocalTuned(pc, answer);
             signalSend({ type: 'answer', sdp: pc.localDescription.sdp });
         },
         async handleOffer(sdp, hints = {}) {
@@ -1528,7 +1552,7 @@ export function createControlledSession(options) {
             sendOrder = await preferredCodecOrder(available, undefined, { strongDecoder: hints.client === 'desktop' });
             applyCodecOrder(transceiver, sendOrder);
             const answer = await pc.createAnswer();
-            await pc.setLocalDescription({ type: 'answer', sdp: withOpusDtx(answer.sdp) });
+            await setLocalTuned(pc, answer);
             signalSend({ type: 'answer', sdp: pc.localDescription.sdp });
         },
         addIce(candidate) {

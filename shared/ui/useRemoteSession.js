@@ -1232,7 +1232,7 @@ export function useRemoteSession(options = {}) {
             netSignature: options.netSignature || null, // 插件：本机网卡地址（变了就立即重新找线路）
             deviceCode: lastParams.code || '', // 核验对方设备身份证明用（按局域网 IP 直连时为空）
             lanHost: lastParams.lan?.host || '', // 按 IP 直连：按地址记住对方设备，下次身份不同即拒绝
-            fastRender: viewPrefs.fastRender !== false && !lastParams.noFast, // 低延迟显示（绕过浏览器视频缓冲）；建连失败过则本次不用
+            fastRender: viewPrefs.fastRender !== false && !lastParams.noFast && finePointer(), // 低延迟显示：只在电脑上用（手机浏览器支持不一，手机保持原来验证过的连接方式）；建连失败过则本次不用
             onStatus: ({ stage, message, reason }) => {
                 // 低延迟显示在这个浏览器上建不起连接（部分手机浏览器 / 内置浏览器支持不全）：关掉它自动重试一次
                 if (stage === 'failed' && reason === 'create-fast' && !lastParams.noFast) {
