@@ -351,8 +351,18 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
         clearTimeout(tcpPending?.timer);
         globalThis.removeEventListener?.('online', onNetworkChange);
         globalThis.navigator?.connection?.removeEventListener?.('change', onNetworkChange);
-        pc.close();
-        signal.close();
+        try {
+            signal.send({ type: 'bye', final: true }); // 信令也发一份（final：用户主动结束；普通的信令断开不带）：数据通道来不及送出时，对方也能立即释放名额、恢复光标与隐私屏
+        } catch {
+            /* 信令已断 */
+        }
+        // 数据通道里的 bye 还没送出就关连接会被丢掉：稍等再关（被控端同样等 300 毫秒）
+        const closeAll = () => {
+            pc.close();
+            signal.close();
+        };
+        if (control.readyState === 'open') setTimeout(closeAll, 300);
+        else closeAll();
     }
 
     let videoReceiver = null;

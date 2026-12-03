@@ -410,6 +410,7 @@ export function useRemoteSession(options = {}) {
     function browseAsk(type, data) {
         const req = `w${++fsReq}`;
         return new Promise((resolve, reject) => {
+            if (!session) return reject(new Error('连接已断开'));
             const timer = setTimeout(() => (fsWaiters.delete(req), reject(new Error('对方没有响应'))), 20000);
             fsWaiters.set(req, (message) => (clearTimeout(timer), message.ok ? resolve(message) : reject(new Error(message.error || '操作失败'))));
             session.sendControl({ type, req, ...data });
@@ -442,6 +443,7 @@ export function useRemoteSession(options = {}) {
      * 超出对方队列上限的被拒绝后就静默漏掉。这里按“已请求、对方还没开始发”的数量限流，并统计被拒绝的
      */
     function pullTracker(tag) {
+        const jobGen = connectGen; // 只属于这一次连接：重连后旧任务自行退出
         const job = syncTargets.get(tag);
         const total = job.allow.size;
         const asked = new Set();
@@ -461,6 +463,7 @@ export function useRemoteSession(options = {}) {
                 let last = -1;
                 let still = Date.now();
                 while (session && pending() + activeCount() > limit) {
+                    if (state.stage !== 'connected' || connectGen !== jobGen) throw new Error('连接已断开，已停止');
                     // 进度也算“有动静”：单个大文件传好几分钟时数量不变但字节在涨，不能当成卡住
                     const bytes = state.transfers.reduce((sum, t) => sum + (['receiving', 'sending'].includes(t.state) ? t.done || 0 : 0), 0);
                     const now = `${pending()}|${activeCount()}|${job.allow.size}|${bytes}`;
@@ -674,6 +677,7 @@ export function useRemoteSession(options = {}) {
             if (Date.now() - since > 10 * 60 * 1000) {
                 clearInterval(restartTimer);
                 state.waitingRestart = null;
+                teardown();
                 return setStage('failed', '等了 10 分钟对方仍未上线，请确认对方电脑已开机并启动 uTools');
             }
             try {
@@ -1162,7 +1166,7 @@ export function useRemoteSession(options = {}) {
         if (!deviceCode && !lan) return setStage('failed', '设备码应为 9 位数字');
         if (lan && !options.lanConnect) return setStage('failed', '当前环境不支持局域网直连');
         // 不填密码：向对方发出“请求控制”，由对方点允许（对方需开启该功能）
-        const request = !String(password || '').trim();
+        const request = !String(password || '').trim() || password === REQUEST_PASSWORD; // 重连时 lastParams 里存的是请求口令：仍按无密码请求处理（不自动重连、文案正确）
         lastParams = { signalUrl, code: deviceCode, password: request ? REQUEST_PASSWORD : password, identity, name, prefs, request, lan, codecAuto: Boolean(params.codecAuto), scan: Boolean(params.scan), noFast: Boolean(params.noFast), typed: Boolean(params.typed), noOwnRelay: Boolean(params.noOwnRelay) }; // noFast / typed 重连时必须保留（否则“关掉低延迟显示再试”会无限循环）
         userClosed = false;
         if (!wasLive) {
@@ -1779,6 +1783,13 @@ export function useRemoteSession(options = {}) {
         }
     }
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+    // 网络恢复：连上过的远程因断网失败（自动重试已用完）时立即重连，不用等人去点
+    function onOnline() {
+        if (!lastParams || userClosed || !everConnected || state.stage !== 'failed' || lastParams.request || lastParams.scan) return;
+        autoRetry = 0;
+        setTimeout(() => !userClosed && state.stage === 'failed' && reconnect(), 1500);
+    }
+    globalThis.addEventListener?.('online', onOnline);
 
     const api = {
         state,
@@ -2009,6 +2020,7 @@ export function useRemoteSession(options = {}) {
             }
             disposed = true;
             if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility); // 网页端反复连接时不累积监听
+            globalThis.removeEventListener?.('online', onOnline);
             clearInterval(restartTimer);
             clearTimeout(autoRetryTimer);
             state.waitingRestart = null;

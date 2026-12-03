@@ -1663,7 +1663,7 @@ function onSignal(message) {
         // 只在协商阶段生效：远程建立后控制端的信令连接断开（网络切换、运营商掐断空闲连接）不影响远程，
         // 真正结束由对方经数据通道发来的“bye”或连接断开决定
         const entry = sessions.get(message.sid);
-        if (entry && !entry.session.mode) entry.session.end('peer');
+        if (entry && (!entry.session.mode || message.final === true)) entry.session.end('peer'); // final：控制端主动结束（数据通道的 bye 可能来不及送出）
         if (!entry) {
             iceBySid.delete(message.sid); // 还没建立会话就结束了：待连接记录清掉
             callerBySid.delete(message.sid);

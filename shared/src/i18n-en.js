@@ -914,7 +914,7 @@ export default {
     '{a} 时': '{a} h',
     // ---------- 远程窗口、文件管理 ----------
     '地址簿': 'Address book',
-    '搜索名称、设备码、备注、标签': 'Search name, device code, notes, tags',
+    '搜索名称、设备码、备注、标签': 'Search name, code, notes, tags',
     '从文件导入（JSON 或“设备码,名称,备注”的 CSV）': 'Import from file (JSON, or CSV as "code,name,notes")',
     '导入': 'Import',
     '导出为 JSON（不含密码）': 'Export as JSON (no passwords)',
@@ -1876,5 +1876,6 @@ export default {
     'IPv6 可用': 'IPv6 available',
     '本机有公网 IPv6。对方也有 IPv6 时，即使双方都是严格网络，也多半能直接连通，不用走中继。': 'This computer has public IPv6. When the other side has IPv6 too, a direct connection usually works even if both networks are strict, with no relay needed.',
     '没有 IPv6': 'No IPv6',
-    '本机没有公网 IPv6。在路由器（或光猫）设置里开启 IPv6 后，严格网络之间也更容易直连，减少走中继。': 'This computer has no public IPv6. Turning on IPv6 in your router (or modem) settings makes direct connections between strict networks more likely and reduces relay use.'
+    '本机没有公网 IPv6。在路由器（或光猫）设置里开启 IPv6 后，严格网络之间也更容易直连，减少走中继。': 'This computer has no public IPv6. Turning on IPv6 in your router (or modem) settings makes direct connections between strict networks more likely and reduces relay use.',
+    '连接已断开，已停止': 'Disconnected; stopped'
 };
