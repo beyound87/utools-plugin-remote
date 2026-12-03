@@ -2645,6 +2645,16 @@ button.route:hover { background: var(--surface-2); }
 .sheet-it .badge { position: absolute; top: 6px; right: 10px; }
 .sheet-end { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 46px; margin-top: 12px; border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); border-radius: var(--radius); background: transparent; color: var(--danger); font-size: 15px; font-weight: 600; cursor: pointer; }
 .sheet-end.armed { background: var(--danger); color: #fff; }
+/* 手机横屏：屏幕矮，菜单改为一行 8 格的紧凑宫格，一屏放下全部按钮（不用再往下滑找“更多”“结束远程”）；
+   面板改从右侧滑出、占一半宽度，左边还能看到画面 */
+.remote.sheet-mode:not(.portrait) .sheet { max-height: 92%; padding-top: 6px; }
+.remote.sheet-mode:not(.portrait) .sheet-q { margin-bottom: 6px; }
+.remote.sheet-mode:not(.portrait) .sheet-grid { grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.remote.sheet-mode:not(.portrait) .sheet-it { min-height: 54px; gap: 4px; padding: 6px 2px; font-size: 11px; }
+.remote.sheet-mode:not(.portrait) .sheet-end { height: 38px; margin-top: 8px; font-size: 14px; }
+.remote.sheet-mode:not(.portrait) .panel { top: 0; bottom: 0; left: auto; right: 0; width: min(400px, 52%); max-height: none; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)) 14px; border-radius: 18px 0 0 18px; box-shadow: -8px 0 30px rgba(0, 0, 0, 0.25); animation: sheet-left 0.18s ease-out; }
+.remote.sheet-mode:not(.portrait) .panel::before { display: none; }
+@keyframes sheet-left { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .ball { opacity: 0.9; transition: opacity 0.3s; }
 .twheel { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: space-between; width: 30px; height: 150px; padding: 6px 0; border-radius: 15px; background: rgba(20, 20, 30, 0.38); color: rgba(255, 255, 255, 0.85); touch-action: none; opacity: 0.55; transition: opacity 0.2s, background 0.2s; }
 .remote.portrait video.screen:not(.fill) { object-position: 50% 0%; } /* 竖屏画面靠上（指针换算按 object-position 计算，见 pointer.js contentRect） */
@@ -2756,6 +2766,7 @@ button.route:hover { background: var(--surface-2); }
 .key-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 2px; }
 .key-btn { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: 13px; cursor: pointer; text-align: left; min-width: 0; }
 .key-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+@media (hover: none) { .key-btn:hover { border-color: var(--border); background: var(--surface); } .key-btn:active { border-color: var(--accent); background: var(--accent-soft); } } /* 触屏没有悬停：点过的按钮不会一直亮着像被选中 */
 .key-btn span { max-width: 100%; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .key-btn kbd { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
 .keys-help span { display: flex; align-items: center; gap: 8px; }
