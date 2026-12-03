@@ -162,7 +162,10 @@ const turnCmd = computed(() => {
     const host = turnHost.value.trim();
     if (!/^[a-z0-9.-]{3,253}$/i.test(host)) return '';
     const pass = turnDraft.value.credential;
-    return `docker run -d --name uremote-turn --restart=always --network=host coturn/coturn -n --listening-port=3478 --fingerprint --lt-cred-mech --user=uremote:${pass} --realm=uremote --external-ip=${host} --min-port=49160 --max-port=49260 --no-cli --no-tls --no-dtls`;
+    // 不依赖 Docker：用系统包管理器装 coturn（Ubuntu / Debian 用 apt，Alibaba Cloud Linux / CentOS 用 yum），写配置、开机自启
+    // 云服务器的公网 IP 是 NAT 映射的：external-ip 写成“公网/内网”，内网地址在服务器上自动取
+    const conf = ['listening-port=3478', 'fingerprint', 'lt-cred-mech', `user=uremote:${pass}`, 'realm=uremote', `external-ip=${host}/$(hostname -I | awk '{print $1}')`, 'min-port=49160', 'max-port=49260', 'no-cli', 'no-tls', 'no-dtls', 'no-multicast-peers', 'denied-peer-ip=0.0.0.0-0.255.255.255', 'denied-peer-ip=127.0.0.0-127.255.255.255'].join('\\n');
+    return `(command -v apt-get >/dev/null && apt-get update -y && apt-get install -y coturn) || (yum install -y epel-release; yum install -y coturn) || dnf install -y coturn; mkdir -p /etc/coturn && printf "${conf}\\n" | tee /etc/turnserver.conf /etc/coturn/turnserver.conf >/dev/null && (sed -i 's/^#*TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn 2>/dev/null; true) && systemctl enable coturn && systemctl restart coturn && systemctl is-active coturn`;
 });
 function startTurnGuide() {
     turnGuide.value = !turnGuide.value;
@@ -934,7 +937,7 @@ const hoursText = computed(() => {
                     <p class="hint">{{ tr('填了自备中继后，直连不通时只走你自己的服务器，不再用内置中继（内置中继在海外，国内慢、按流量计费）。直连、局域网仍然优先。建议两台电脑都填上。密码保存在 uTools 加密存储中。') }}</p>
                     <button class="btn sm" @click="startTurnGuide">{{ turnGuide ? tr('收起') : tr('在自己的云服务器上部署（约 1 分钟）') }}</button>
                     <div v-if="turnGuide" class="turn-guide">
-                        <p class="hint">{{ tr('需要一台有公网 IP 的服务器（国内云服务器最快，1 核 1G 即可），已装 Docker。在云服务器安全组里放行 UDP 和 TCP 3478、UDP 49160-49260。') }}</p>
+                        <p class="hint">{{ tr('需要一台有公网 IP 的服务器（国内云服务器最快，1 核 1G 即可），用 root 执行。在云服务器安全组里放行 UDP 和 TCP 3478、UDP 49160-49260。') }}</p>
                         <input v-model="turnHost" class="input" :placeholder="tr('服务器公网 IP 或域名')" />
                         <template v-if="turnCmd">
                             <p class="hint">{{ tr('在服务器上执行下面这条命令，然后点上面的“保存”：') }}</p>
