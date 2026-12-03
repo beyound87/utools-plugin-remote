@@ -106,7 +106,10 @@ const root = ref(null);
 // 显示方式：本机偏好优先，否则跟随设置
 const deviceView = ref('');
 const remoteWindows = computed(() => (props.remote.state.screens || []).filter((x) => x.kind === 'window' && x.name).slice(0, 40)); // 这台设备单独记住的显示方式
-const viewMode = computed(() => deviceView.value || viewPrefs.view || props.fit);
+const viewMode = computed(() => {
+    const mode = deviceView.value || viewPrefs.view || props.fit;
+    return props.touch && mode === 'original' ? 'contain' : mode; // 触屏不支持原始大小（画面靠触摸操作，出现的滚动条拖不动）：以前存过的也按适应窗口显示
+});
 const videoSize = ref({ w: 0, h: 0 });
 const originalStyle = computed(() => {
     if (viewMode.value !== 'original' || !videoSize.value.w) return null;
