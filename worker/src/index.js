@@ -135,6 +135,7 @@ const CONNECT_SIG_WINDOW_MS = 2 * 60 * 1000;
 const GROUP_MAX = 50; // 每个分组最多设备数
 // 每个 IP 每小时最多领取的中继凭证次数（同一实例内统计，尽力而为）
 const TURN_PER_IP_HOUR = 40;
+const NEW_DEVICE_MS = 24 * 3600000; // 新设备观察期
 const turnIssued = new Map(); // ip → { count, reset }
 function turnQuota(ip) {
     const key = rateKey(ip);
@@ -485,10 +486,17 @@ export class DeviceRoom extends DurableObject {
             .finally(() => (this.spareFilling = false));
     }
 
+    /** 本设备的中继额度档位：首次注册不满 24 小时的新设备降一档（批量注册新设备码刷中继流量时，每个新码只拿到小额度） */
+    async quotaTier() {
+        const tier = relayTier(this.env);
+        const boundAt = await this.ctx.storage.get('boundAt');
+        return boundAt && Date.now() - boundAt < NEW_DEVICE_MS && tier === 'svip' ? 'vip' : tier; // 降一档，不至于影响新用户正常使用
+    }
+
     /** 快速额度判断：本月还没发过凭证就是 0；否则用缓存的用量，过期时后台刷新（不阻塞连接） */
     async relayStatusFast() {
         const book = await this.relayBook();
-        const tier = relayTier(this.env);
+        const tier = await this.quotaTier();
         if (book.usernames.some((u) => !u.exempt) && Date.now() - book.checkedAt > RELAY_USAGE_TTL_MS && !this.usageRefreshing) {
             this.usageRefreshing = true;
             this.relayStatus().catch(() => {}).finally(() => (this.usageRefreshing = false));
@@ -519,7 +527,7 @@ export class DeviceRoom extends DurableObject {
             book.used = fresh.used;
             book.usedAll = fresh.usedAll;
         }
-        const tier = relayTier(this.env);
+        const tier = await this.quotaTier();
         return { code, month: book.month, used: book.used, usedAll: book.usedAll ?? book.used, quota: RELAY_QUOTA[tier], tier, whitelisted: listed, credentials: book.usernames.length, revoked: book.revoked, queryOk };
     }
 
@@ -615,10 +623,10 @@ export class DeviceRoom extends DurableObject {
             controller.close(4000, 'offline');
             return;
         }
-        this.relayLimited = false;
-        const iceServers = await this.iceServers(meta);
+        const flags = {};
+        const iceServers = await this.iceServers(meta, flags);
         // limited：因次数限制没发中继凭证（控制端据此给出准确的失败原因，而不是笼统的“网络限制”）
-        controller.send(encodeMessage({ type: 'ice-servers', sid, iceServers, ...(this.relayLimited ? { limited: true } : {}) }));
+        controller.send(encodeMessage({ type: 'ice-servers', sid, iceServers, ...(flags.limited ? { limited: true } : {}) }));
         device.send(encodeMessage({ type: 'ice-servers', sid, iceServers }));
         device.send(encodeMessage({ type: 'incoming', sid, ...(meta.from ? { from: meta.from, name: meta.fromName, fp: meta.fp } : {}), ip: meta.ip || '', loc: meta.loc || '' }));
     }
@@ -627,18 +635,18 @@ export class DeviceRoom extends DurableObject {
      * STUN 始终提供；中继在以下情况才发放：账户总量未超上限，且（本设备或发起方在白名单 / 本设备本月未超额度）。
      * 能直连时浏览器不会使用中继（优先级最低），中继只是兜底。
      */
-    async iceServers(meta = {}) {
+    async iceServers(meta = {}, flags = {}) {
         const { TURN_KEY_ID, TURN_KEY_API_TOKEN } = this.env;
         if (!TURN_KEY_ID || !TURN_KEY_API_TOKEN) return STUN_SERVERS;
         // 中继凭证只发给带签名身份的发起方，并按 IP 限频（防止匿名连接白拿凭证去中转别的流量）
-        if (meta.role === 'controller' && (!meta.from || !turnQuota(meta.ip))) return (this.relayLimited = Boolean(meta.from)), STUN_SERVERS;
+        if (meta.role === 'controller' && (!meta.from || !turnQuota(meta.ip))) return (flags.limited = Boolean(meta.from)), STUN_SERVERS;
         // 每台被控设备每小时最多发 120 次中继凭证（持久计数，跨实例有效）：防止有人反复连接把这台设备的额度刷光
         if (meta.role === 'controller') {
             const now = Date.now();
             // 同一来源（IPv6 按 /64）对本设备每小时最多 30 张：先查这个，超额的请求不再消耗这台设备的总额度
             const ip = rateKey(meta.ip);
             const recent = (this.turnByIp.get(ip) || []).filter((t) => now - t < 3600000);
-            if (recent.length >= 30) return (this.relayLimited = true), STUN_SERVERS;
+            if (recent.length >= 30) return (flags.limited = true), STUN_SERVERS;
             recent.push(now);
             this.turnByIp.set(ip, recent);
             if (this.turnByIp.size > 500) this.turnByIp.delete(this.turnByIp.keys().next().value);
@@ -646,7 +654,7 @@ export class DeviceRoom extends DurableObject {
             if (now - rate.at > 3600000) Object.assign(rate, { at: now, n: 0 });
             rate.n += 1;
             await this.ctx.storage.put('turnRate', rate);
-            if (rate.n > 120) return (this.relayLimited = true), STUN_SERVERS; // 曾放宽到 300 应对手机循环重连（根因：扫码口令被重用，已修复）
+            if (rate.n > 120) return (flags.limited = true), STUN_SERVERS; // 曾放宽到 300 应对手机循环重连（根因：扫码口令被重用，已修复）
         }
         // 连接速度：申请凭证与额度检查同时进行（原先串行，首次连接要多等 1 秒多）；检查不通过时丢弃凭证（未使用的凭证不产生费用）
         const turnFetch = fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${TURN_KEY_ID}/credentials/generate-ice-servers`, {
@@ -735,7 +743,10 @@ export class DeviceRoom extends DurableObject {
             ws.send(encodeMessage({ type: 'registered', ok: false, reason: 'code-taken' }));
             return ws.close(4003, 'code-taken');
         }
-        if (!bound) await this.ctx.storage.put('publicKey', publicKey);
+        if (!bound) {
+            await this.ctx.storage.put('publicKey', publicKey);
+            await this.ctx.storage.put('boundAt', Date.now()); // 首次注册时间：新设备头 24 小时中继额度降一档
+        }
         // 同一设备重复上线（例如网络切换）：关闭旧连接
         for (const old of this.ctx.getWebSockets()) {
             if (old !== ws && old.deserializeAttachment()?.role === 'device') {
@@ -911,7 +922,8 @@ export class DeviceRoom extends DurableObject {
             this.scheduleAlarm(Date.now() + ANSWER_TIMEOUT_MS + 1000).catch(() => {});
         }
         const device = this.deviceSocket();
-        if (device) device.send(encodeMessage({ ...message, sid: meta.sid })); // 控制端不能冒充其他会话：sid 以服务端分配的为准
+        const { from, to, ...forward } = message; // 发起方身份只以服务端登记的为准，不转发客户端自填的
+        if (device) device.send(encodeMessage({ ...forward, sid: meta.sid })); // 控制端不能冒充其他会话：sid 以服务端分配的为准
         if (message.type === 'bye' && ws) ws.close(1000, 'bye'); // 控制端结束：释放名额
     }
 

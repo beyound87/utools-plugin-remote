@@ -78,11 +78,13 @@ self.addEventListener('fetch', (event) => {
                 const copy = response.clone();
                 caches.open(CACHE).then((cache) => cache.put('/', copy));
             }
+            // 服务端临时出错（如部署瞬间 5xx）：有缓存就先显示缓存的页面，不把错误页给用户
+            if (response.status >= 500) return caches.match('/').then((cached) => cached || response);
             return response;
         });
         // 弱网时 4 秒还没回应：先显示缓存的页面（网络回来后下次打开就是新的），不让人对着白屏等
         const fallback = new Promise((resolve) => setTimeout(() => caches.match('/').then((cached) => cached && resolve(cached)), 4000));
-        event.respondWith(Promise.race([network.catch(() => caches.match('/')), fallback]));
+        event.respondWith(Promise.race([network.catch(() => caches.match('/').then((cached) => cached || Response.error())), fallback]));
         return;
     }
     if (url.pathname.startsWith('/assets/')) {
