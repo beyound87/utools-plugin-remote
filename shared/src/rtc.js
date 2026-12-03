@@ -492,19 +492,29 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
     });
 
     let upgradeTimer = null;
-    let upgradeTries = 0;
+    let relaySince = 0; // 这次走上中继的时刻（离开中继清零）
+    let upgradeTries = 0; // 这次走中继期间已经试过几次找直连
+    // 走中继后找直连的时间点（相对走上中继的时刻）：5 秒、20 秒、2 分钟、10 分钟，之后每 30 分钟（线路重启期间中继照常使用，画面不断）
+    const UPGRADE_AT = [5000, 20000, 120000, 600000];
     function scheduleUpgrade() {
-        // 走中继时持续找直连：20 秒、2 分钟、10 分钟各试一次，之后每 30 分钟一次（线路重启对正在用的中继无中断）
-        const delays = [20000, 120000, 600000];
         if (ended) return;
+        clearTimeout(upgradeTimer);
         upgradeTimer = setTimeout(async () => {
-            upgradeTries += 1;
             const info = await readRoute(pc).catch(() => null);
-            if (!ended && info?.route === 'relay' && pc.connectionState === 'connected' && (await restartIce(true))) {
-                setTimeout(() => (restarting = false), 10000); // 回应丢失时也别卡住之后的恢复
+            if (ended) return;
+            if (info?.route !== 'relay') {
+                relaySince = 0; // 不在中继上：重新开始计时
+                upgradeTries = 0;
+            } else {
+                if (!relaySince) relaySince = Date.now();
+                const due = UPGRADE_AT[upgradeTries] ?? 600000 + (upgradeTries - UPGRADE_AT.length + 1) * 1800000;
+                if (Date.now() - relaySince >= due && pc.connectionState === 'connected') {
+                    upgradeTries += 1;
+                    if (await restartIce(true)) setTimeout(() => (restarting = false), 10000); // 回应丢失时也别卡住之后的恢复
+                }
             }
-            if (!ended) scheduleUpgrade();
-        }, delays[upgradeTries] ?? 1800000);
+            scheduleUpgrade();
+        }, 5000); // 每 5 秒看一次线路（只读统计，开销很小）
     }
     // 网络变了（Wi-Fi 切 4G、换了网络、断网又恢复）：立即找新线路，不等连接超时（省下 3~30 秒）。
     // 只认真正的网络切换（online 事件、网络类型变了）：手机浏览器的网速估算一变也会发 change 事件，不能因此反复重启线路
@@ -795,6 +805,26 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
         /** 手动重新寻找线路（测试与“网络有变化”时用） */
         restartIce: () => restartIce(),
         stats: () => readRoute(pc),
+        /** 连接诊断：双方候选地址类型与每条线路的尝试结果（地址只保留前两段） */
+        async diag() {
+            const report = await pc.getStats();
+            const mask = (a) => String(a || '').replace(/^(\d+\.\d+)\.\d+\.\d+$/, '$1.x.x').replace(/^([0-9a-f]+:[0-9a-f]+):.*$/i, '$1:…');
+            const cand = (c) => (c ? `${c.candidateType}/${c.protocol}${c.relayProtocol ? '(' + c.relayProtocol + ')' : ''} ${mask(c.address)}${c.port ? ':' + c.port : ''}` : '?');
+            const lines = [];
+            let selected = null;
+            report.forEach((s) => s.type === 'transport' && s.selectedCandidatePairId && (selected = s.selectedCandidatePairId));
+            report.forEach((s) => {
+                if (s.type !== 'candidate-pair') return;
+                lines.push(`${s.id === selected ? '★' : ' '} ${cand(report.get(s.localCandidateId))} ⇄ ${cand(report.get(s.remoteCandidateId))} ${s.state} 请求${s.requestsSent || 0}/回应${s.responsesReceived || 0}`);
+            });
+            const locals = [];
+            const remotes = [];
+            report.forEach((s) => {
+                if (s.type === 'local-candidate') locals.push(cand(s));
+                if (s.type === 'remote-candidate') remotes.push(cand(s));
+            });
+            return ['本机候选：' + [...new Set(locals)].join('；'), '对方候选：' + [...new Set(remotes)].join('；'), '线路尝试（★ 为正在用的）：', ...lines.slice(0, 60)].join('\n');
+        },
         close: () => end('已结束远程')
     };
 }

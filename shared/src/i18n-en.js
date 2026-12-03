@@ -1948,5 +1948,8 @@ export default {
     '已全部取消': 'All canceled',
     '没有找到可单独打开的窗口：对方需要更新到最新版 uRemote，或对方当前屏幕上没有打开的程序窗口': 'No app windows found: the other side needs the latest uRemote, or no app windows are open on its current screen',
     '保存失败：本机数据文件被占用，请稍后再试': 'Save failed: the local data file is in use; try again later',
-    '这台电脑的部分设置没能保存（文件被占用），重启后可能恢复原样': 'Some settings on this computer could not be saved (file in use) and may revert after restart'
+    '这台电脑的部分设置没能保存（文件被占用），重启后可能恢复原样': 'Some settings on this computer could not be saved (file in use) and may revert after restart',
+    '复制连接诊断': 'Copy connection diagnostics',
+    '复制本次连接双方的地址类型和每条线路的尝试结果（地址已脱敏），发给技术支持分析为什么没能直连': 'Copy both sides address types and every route attempt (addresses masked) so support can see why a direct connection failed',
+    '复制失败': 'Copy failed'
 };

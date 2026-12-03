@@ -561,8 +561,9 @@ export function useRemoteSession(options = {}) {
             }
             await pull.wait(0);
             if (!session || state.stage !== 'connected') throw new Error('连接已断开，部分文件没有下载');
-            const bad = pull.failed() + state.transfers.filter((t) => t.tag === tag && t.state === 'failed').length;
-            state.sync = { direction: 'pull', busy: false, text: `已下载「${folder}」${remote.entries.length - bad} 个文件${bad ? `，${bad} 个失败（可在传输列表里重试）` : ''}` };
+            const skipped = state.transfers.filter((t) => t.tag === tag && t.state === 'failed' && /已跳过/.test(t.error || '')).length; // 同名文件按设置跳过：不算失败
+            const bad = pull.failed() + state.transfers.filter((t) => t.tag === tag && t.state === 'failed').length - skipped;
+            state.sync = { direction: 'pull', busy: false, text: `已下载「${folder}」${remote.entries.length - bad - skipped} 个文件${skipped ? `，跳过同名 ${skipped} 个` : ''}${bad ? `，${bad} 个失败（可在传输列表里重试）` : ''}` };
         } catch (error) {
             state.sync = { direction: 'pull', busy: false, text: `下载文件夹失败：${error.message}` };
         }
@@ -591,8 +592,9 @@ export function useRemoteSession(options = {}) {
             await waitQuiet(0);
             if (!session || state.stage !== 'connected') throw new Error('连接已断开，部分文件可能没有上传');
             // 对方可能因同名跳过、权限、磁盘满、安全拦截拒收：如实统计
-            const bad = state.transfers.filter((t) => ids.has(t.id) && t.state === 'failed').length;
-            state.sync = { direction: 'push', busy: false, text: bad ? `已上传「${folder}」${local.entries.length - bad} 个文件，${bad} 个失败（可在传输列表里重试）` : `已上传「${folder}」，共 ${local.entries.length} 个文件` };
+            const skipped = state.transfers.filter((t) => ids.has(t.id) && t.state === 'failed' && /已跳过/.test(t.error || '')).length; // 对方按设置跳过同名文件：不算失败
+            const bad = state.transfers.filter((t) => ids.has(t.id) && t.state === 'failed').length - skipped;
+            state.sync = { direction: 'push', busy: false, text: bad || skipped ? `已上传「${folder}」${local.entries.length - bad - skipped} 个文件${skipped ? `，跳过同名 ${skipped} 个` : ''}${bad ? `，${bad} 个失败（可在传输列表里重试）` : ''}` : `已上传「${folder}」，共 ${local.entries.length} 个文件` };
             if (state.fs.path === remoteDir) browse('fs-list', { path: remoteDir });
         } catch (error) {
             state.sync = { direction: 'push', busy: false, text: `上传文件夹失败：${error.message}` };
@@ -1230,7 +1232,7 @@ export function useRemoteSession(options = {}) {
                 if (target?.path && String(offer.name || '') !== safeFileName(String(target.path).split(/[\\/]/).pop())) target = null; // 对方发来的名字是清洗过的（去掉非法字符、截断长名），按同样规则比
                 // 不是自己请求的、对方主动推过来的程序 / 脚本：一律拒收（防止被诱导运行；要这类文件请在文件管理里自己下载）
                 if (!target && !offer.purpose && UNSOLICITED_BLOCK.test(String(offer.name || '').replace(/[. ]+$/, ''))) throw new Error('对方主动发来的程序或脚本文件已拒收；如确实需要，请在文件管理里自己下载');
-                if (!target && /^dl/.test(String(offer.tag || ''))) return null; // 自己点的下载已取消（或标签对不上）：拒收，不落到默认接收目录
+                if (!target && /^dl/.test(String(offer.tag || ''))) throw new Error('已取消'); // 自己点的下载已取消（或标签对不上）：拒收，不落到默认接收目录
                 const localDir = target?.dir || null;
                 if (target) {
                     downloadTargets.delete(offer.tag);
@@ -1858,7 +1860,7 @@ export function useRemoteSession(options = {}) {
         holdFile: (id, on) => {
             const t = (state.transfers || []).find((x) => x.id === id);
             const others = (state.transfers || []).some((x) => x.dir === 'out' && x.state === 'queued');
-            if (on && t?.dir === 'out' && others && t.done >= 1024 * 1024) return hub?.pause(id); // 原地暂停会挡住后面排队的文件
+            if (on && t?.dir === 'out' && others && t.done - (session?.fileChannel?.bufferedAmount || 0) >= 1024 * 1024) return hub?.pause(id); // 原地暂停会挡住后面排队的文件
             return hub?.hold(id, on); // 原地暂停 / 继续（收发两个方向都行）
         },
         /** 开 / 关本机绘制对方光标（切换光标偏好、进出游戏模式时） */
@@ -2040,6 +2042,8 @@ export function useRemoteSession(options = {}) {
         },
         markChatRead: () => (state.unread = 0),
         cancelFile: (id) => hub?.cancel(id),
+        /** 连接诊断（复制给技术支持分析为什么走了中继） */
+        connDiag: () => session?.diag?.() ?? Promise.resolve(''),
         /** 全部取消：排队和正在传的文件都取消，正在进行的文件夹任务也停下 */
         cancelAllFiles() {
             if (state.sync?.busy) folderJobCancelled = true;

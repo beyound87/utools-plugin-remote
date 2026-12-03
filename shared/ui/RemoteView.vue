@@ -1522,6 +1522,19 @@ const visibleTransfers = computed(() => {
     const rest = list.filter((t) => !activeSet.has(t)); // 几千个文件时 includes 逐个比是 O(n²)，每次刷新都卡
     return [...active.slice(0, 50), ...[...rest.filter((t) => t.state !== 'done'), ...rest.filter((t) => t.state === 'done')].slice(0, 100)]; // 失败的排在已完成前面，不被挤出列表
 });
+// 连接诊断：线路尝试详情 + 上面的统计，复制到剪贴板
+const diagCopied = ref(false);
+async function copyConnDiag() {
+    try {
+        const text = await props.remote.connDiag();
+        const head = qualityRows.value.map(([k, v]) => `${k}：${v}`).join('\n');
+        await navigator.clipboard.writeText(`uRemote 连接诊断 ${new Date().toLocaleString()}\n${head}\n${text}`);
+        diagCopied.value = true;
+        setTimeout(() => (diagCopied.value = false), 2000);
+    } catch {
+        props.remote.notify?.('复制失败');
+    }
+}
 function startAnnotate() {
     panel.value = '';
     menuOpen.value = false;
@@ -2638,6 +2651,7 @@ function dragBall(event) {
                 <div class="panel-title">{{ tr('连接质量') }}</div>
                 <div v-if="!qualityRows.length" class="hint pad">{{ tr('正在统计…') }}</div>
                 <div v-for="[k, v] in qualityRows" :key="k" class="info-row"><span>{{ tr(k) }}</span><b>{{ tr(v) }}</b></div>
+                <button v-if="remote.connDiag" class="btn soft sm diag-btn" :title="tr('复制本次连接双方的地址类型和每条线路的尝试结果（地址已脱敏），发给技术支持分析为什么没能直连')" @click="copyConnDiag">{{ diagCopied ? tr('已复制') : tr('复制连接诊断') }}</button>
                 <div class="panel-title">{{ tr('画面编码（下次连接生效）') }}</div>
                 <div class="presets codecs">
                     <button v-for="c in CODEC_OPTIONS" :key="c[0]" :class="{ on: viewPrefs.codec === c[0] }" @click="setCodec(c[0])">{{ tr(c[1]) }}</button>

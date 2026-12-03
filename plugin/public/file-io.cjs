@@ -280,7 +280,8 @@ function cleanStale(dir) {
     (async () => {
         let seen = 0;
         let level = [dir];
-        for (let depth = 0; depth <= 12 && level.length && seen < 20000; depth++) {
+        const maxDepth = path.parse(dir).root === path.resolve(dir) ? 0 : 12; // 盘符根目录：只看第一层
+        for (let depth = 0; depth <= maxDepth && level.length && seen < 20000; depth++) {
             const next = [];
             for (const folder of level) {
                 let items = [];

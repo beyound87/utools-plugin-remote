@@ -270,6 +270,12 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
             sink = null;
             t.view.error = error.message;
         }
+        if (!sink && t.view.error === '已取消') {
+            sendControl({ type: 'file-reject', id, reason: '对方已取消' });
+            t.settled = true;
+            transfers.delete(id); // 用户自己取消的下载：不在列表里显示失败
+            return emit();
+        }
         if (!sink) {
             const local = t.view.error || '未接收';
             sendControl({ type: 'file-reject', id, reason: t.view.error ? publicReason(t.view.error) : '对方未开放文件接收' });
