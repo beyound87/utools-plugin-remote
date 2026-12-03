@@ -180,8 +180,10 @@ export async function readRoute(pc, given = null) {
         if (stat.type === 'inbound-rtp' && stat.kind === 'video') inbound = stat;
     }
     const codec = inbound?.codecId ? report.get(inbound.codecId) : null;
+    const v6 = (a) => typeof a === 'string' && a.includes(':') && !/^fe80:/i.test(a);
     return {
         route,
+        ipv6: route !== 'relay' && (v6(local.address) || v6(remote.address)), // 经 IPv6 直连（显示用）
         local: { type: local.candidateType, address: local.address, protocol: local.protocol, relayProtocol: local.relayProtocol || '' },
         remote: { type: remote.candidateType, address: remote.address, protocol: remote.protocol },
         rttMs: Number.isFinite(pair.currentRoundTripTime) ? Math.round(pair.currentRoundTripTime * 1000) : null,

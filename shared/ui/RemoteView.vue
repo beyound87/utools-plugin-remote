@@ -171,7 +171,7 @@ const qualityRows = computed(() => {
     if (!s) return [];
     const lost = s.packetsLost || 0;
     return [
-        ['线路', ROUTE_TEXT[s.route] || '—'],
+        ['线路', routeLabel(s) || '—'],
         ['连接方式', `${CANDIDATE_TEXT[s.local?.type] || '—'} ↔ ${CANDIDATE_TEXT[s.remote?.type] || '—'}${s.local?.protocol ? `（${s.local.protocol.toUpperCase()}）` : ''}`],
         ['延迟', s.rttMs != null ? `${s.rttMs} ms` : '—'],
         ['分辨率', s.width ? `${s.width} × ${s.height}` : '—'],
@@ -279,7 +279,12 @@ watch(
 watch(watching, (v) => props.remote.setWatching?.(v), { immediate: true });
 const viewOnly = computed(() => watching.value || state.value.mode === 'view' || state.value.perms?.input === false);
 const stats = computed(() => state.value.stats);
-const routeText = computed(() => (stats.value ? ROUTE_TEXT[stats.value.route] || '' : ''));
+/** 线路名称：IPv6 直连单独标出 */
+function routeLabel(s) {
+    if (!s) return '';
+    return s.ipv6 && s.route === 'direct' ? 'IPv6 直连' : ROUTE_TEXT[s.route] || '';
+}
+const routeText = computed(() => routeLabel(stats.value));
 const qualityText = computed(() => {
     const s = stats.value;
     if (!s) return '';

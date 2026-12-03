@@ -82,6 +82,28 @@ async function countMappings(stunUrls) {
     return { hosts: hosts.size, mapped: mapped.size };
 }
 
+/** 本机有没有可用的公网 IPv6（向支持 IPv6 的 STUN 服务器询问，拿到 IPv6 公网地址即可用） */
+export const IPV6_STUN = ['stun:stun.hitv.com:3478', 'stun:stun.cloudflare.com:3478'];
+export async function detectIpv6(stunUrls = IPV6_STUN) {
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: stunUrls }] });
+    try {
+        pc.createDataChannel('probe');
+        const found = new Promise((resolve) => {
+            pc.onicecandidate = (event) => {
+                if (!event.candidate) return resolve(false);
+                const a = event.candidate.address || '';
+                if (a.includes(':') && !/^(fe80|fc|fd)/i.test(a)) resolve(true);
+            };
+        });
+        await pc.setLocalDescription(await pc.createOffer());
+        return await withTimeout(found, STUN_TIMEOUT_MS, false);
+    } catch {
+        return false;
+    } finally {
+        pc.close();
+    }
+}
+
 /**
  * @returns {Promise<{nat: 'open'|'symmetric'|'blocked'|'unknown', mapped: object[]}>}
  */
@@ -112,8 +134,8 @@ export function classifyNat({ hosts, mapped }) {
 
 /** 完整诊断 */
 export async function checkNetwork(signalUrl) {
-    const [signalMs, natInfo] = await Promise.all([pingSignal(signalUrl), detectNat()]);
-    return { signalMs, nat: natInfo.nat, multiExit: natInfo.multiExit, publicIp: natInfo.mapped[0]?.ip || '', online: typeof navigator === 'undefined' ? true : navigator.onLine !== false };
+    const [signalMs, natInfo, ipv6] = await Promise.all([pingSignal(signalUrl), detectNat(), detectIpv6()]);
+    return { signalMs, nat: natInfo.nat, multiExit: natInfo.multiExit, ipv6, publicIp: natInfo.mapped[0]?.ip || '', online: typeof navigator === 'undefined' ? true : navigator.onLine !== false };
 }
 
 /** 诊断结果 → 逐项结论（level: ok / warn / bad） */
@@ -130,6 +152,8 @@ export function explainNetwork(result) {
     else if (result.nat === 'symmetric') items.push({ level: 'warn', title: '网络类型：限制较严（对称型 NAT）', text: '如果对方的网络也比较严格，会自动改走中继，仍然可以使用，只是延迟略高。公司网络、手机流量常见这种情况。' });
     else if (result.nat === 'blocked') items.push({ level: 'bad', title: '网络类型：UDP 被屏蔽', text: '当前网络屏蔽了远程画面常用的 UDP 通道，只能尝试经中继的 TCP 方式，可能连不上或较卡。可换个网络（例如手机热点）再试。' });
     else items.push({ level: 'warn', title: '网络类型：未能完全判断', text: '只拿到了部分检测结果，一般不影响使用。' });
+    if (result.ipv6 === true) items.push({ level: 'ok', title: 'IPv6 可用', text: '本机有公网 IPv6。对方也有 IPv6 时，即使双方都是严格网络，也多半能直接连通，不用走中继。' });
+    else if (result.ipv6 === false && (result.nat === 'symmetric' || result.nat === 'blocked')) items.push({ level: 'warn', title: '没有 IPv6', text: '本机没有公网 IPv6。在路由器（或光猫）设置里开启 IPv6 后，严格网络之间也更容易直连，减少走中继。' });
     if (result.multiExit) items.push({ level: 'ok', title: '多线出口网络', text: '访问国内和国外走的是不同的公网出口（公司网络常见）。uRemote 会按国内出口与对方打洞，国内设备之间仍优先直连。' });
     return items;
 }

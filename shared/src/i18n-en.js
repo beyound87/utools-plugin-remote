@@ -1871,5 +1871,10 @@ export default {
     '在服务器上执行下面这条命令，然后点上面的“保存”：': 'Run this command on the server, then click "Save" above:',
     '已复制部署命令': 'Deploy command copied',
     '复制失败，请手动选中复制': 'Copy failed; please select and copy it manually',
-    '自备中继连不上，已改用内置中继重试': 'Couldn\'t reach your own relay; retrying with the built-in relay'
+    '自备中继连不上，已改用内置中继重试': 'Couldn\'t reach your own relay; retrying with the built-in relay',
+    'IPv6 直连': 'IPv6 direct',
+    'IPv6 可用': 'IPv6 available',
+    '本机有公网 IPv6。对方也有 IPv6 时，即使双方都是严格网络，也多半能直接连通，不用走中继。': 'This computer has public IPv6. When the other side has IPv6 too, a direct connection usually works even if both networks are strict, with no relay needed.',
+    '没有 IPv6': 'No IPv6',
+    '本机没有公网 IPv6。在路由器（或光猫）设置里开启 IPv6 后，严格网络之间也更容易直连，减少走中继。': 'This computer has no public IPv6. Turning on IPv6 in your router (or modem) settings makes direct connections between strict networks more likely and reduces relay use.'
 };
