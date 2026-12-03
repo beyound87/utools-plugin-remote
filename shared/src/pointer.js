@@ -21,7 +21,11 @@ export function contentRect(video) {
     const scale = Math.min(box.width / vw, box.height / vh);
     const width = vw * scale;
     const height = vh * scale;
-    return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
+    // 黑边按 object-position 分配（默认居中；手机竖屏时画面靠上，为 50% 0%）
+    const [px, py] = String(getComputedStyle(video).objectPosition || '50% 50%').split(' ').map((v) => (v.endsWith('%') ? parseFloat(v) / 100 : 0.5));
+    const fx = Number.isFinite(px) ? px : 0.5;
+    const fy = Number.isFinite(py) ? py : 0.5;
+    return { left: box.left + (box.width - width) * fx, top: box.top + (box.height - height) * fy, width, height };
 }
 
 function clamp01(value) {

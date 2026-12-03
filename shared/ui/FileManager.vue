@@ -326,6 +326,7 @@ const canRetry = (t) => ['failed', 'canceled', 'paused'].includes(t.state) && pr
 @media (max-width: 760px) {
     .fm { inset: 4px; padding: 8px; }
     .fm-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr); }
+    .fm-body.single { grid-template-rows: minmax(0, 1fr); } /* 只有对方一栏（网页端）：占满整个高度，不留半屏空白 */
     .fm-mid { flex-direction: row; }
     .fm-mid .arrow { flex: 1; min-height: 40px; }
     .fm-mid .arrow svg { transform: rotate(90deg); }

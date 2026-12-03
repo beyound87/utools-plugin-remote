@@ -73,6 +73,13 @@ phoneQuery?.addEventListener?.('change', onPhoneChange);
 onBeforeUnmount(() => phoneQuery?.removeEventListener?.('change', onPhoneChange));
 // 手机上悬浮球菜单用底部抽屉（宫格大图标，单手好点）
 const sheetMode = computed(() => props.touch && phone.value);
+// 手机竖屏：画面靠上，下方空出的黑边放悬浮球和滚轮条（底部面板弹出时也不挡画面，单手拇指也够得着）
+const portraitQuery = typeof matchMedia === 'function' ? matchMedia('(orientation: portrait)') : null;
+const portrait = ref(Boolean(portraitQuery?.matches));
+const onPortraitChange = (e) => (portrait.value = e.matches);
+portraitQuery?.addEventListener?.('change', onPortraitChange);
+onBeforeUnmount(() => portraitQuery?.removeEventListener?.('change', onPortraitChange));
+const portraitSheet = computed(() => sheetMode.value && portrait.value);
 const sheetItems = computed(() => {
     const close = (fn) => () => {
         fn();
@@ -1869,6 +1876,14 @@ function onKeyboardKey(event) {
 
 // 悬浮球拖动（风格 C）
 const ball = ref({ x: null, y: 16 });
+let ballMoved = false; // 用户拖过悬浮球：之后不再自动摆放
+/** 悬浮球默认位置：手机竖屏放右下（画面下方的黑边里），其他情况右上 */
+function placeBall() {
+    if (ballMoved || typeof window === 'undefined') return;
+    const inset = safeInsets();
+    ball.value = { x: null, y: portraitSheet.value ? Math.max(16, window.innerHeight - 52 - 28 - inset.bottom) : 16 };
+}
+watch(portraitSheet, () => nextTick(placeBall), { immediate: true });
 // 转屏、窗口变小时把拖过的悬浮球拉回可见范围
 // ---------- 手机滚轮条 ----------
 const wheelDrag = ref(false);
@@ -1937,14 +1952,25 @@ function dragBall(event) {
     const origin = { x: ball.value.x ?? window.innerWidth - 64, y: ball.value.y };
     let moved = false;
     const move = (e) => {
-        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 4) moved = true;
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 4) moved = ballMoved = true;
         ball.value = { x: Math.min(window.innerWidth - 52, Math.max(4, origin.x + e.clientX - startX)), y: Math.min(window.innerHeight - 52, Math.max(4, origin.y + e.clientY - startY)) };
     };
     const up = (e) => {
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', up);
-        if (!moved && e.type === 'pointerup') menuOpen.value = !menuOpen.value;
+        if (!moved && e.type === 'pointerup') {
+            menuOpen.value = !menuOpen.value;
+            // 触屏：抬起手指后浏览器还会补发一次点击，落在刚弹出的菜单上（球在下方时正好压着菜单格子）就会误点一项：吞掉这次点击
+            if (e.pointerType !== 'mouse') {
+                const kill = (ev) => {
+                    ev.stopPropagation();
+                    ev.preventDefault();
+                };
+                window.addEventListener('click', kill, { capture: true, once: true });
+                setTimeout(() => window.removeEventListener('click', kill, true), 600);
+            }
+        }
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -1953,7 +1979,7 @@ function dragBall(event) {
 </script>
 
 <template>
-    <div ref="root" class="remote" :class="{ mini, 'sheet-mode': sheetMode, 'fm-docked': fmInline && fmDocked }" :style="fmInline && fmDocked ? { '--fmw': fmWidth + 'px' } : null" :data-style="uiStyle" @mousemove="onMouseMove" @mouseleave="edgeVec = [0, 0]" @dragover="onDragOver" @dragleave="dragging = false" @drop="onDrop">
+    <div ref="root" class="remote" :class="{ mini, 'sheet-mode': sheetMode, portrait: portraitSheet, 'fm-docked': fmInline && fmDocked }" :style="fmInline && fmDocked ? { '--fmw': fmWidth + 'px' } : null" :data-style="uiStyle" @mousemove="onMouseMove" @mouseleave="edgeVec = [0, 0]" @dragover="onDragOver" @dragleave="dragging = false" @drop="onDrop">
         <div class="stage" :class="{ scroll: viewMode === 'original' }" :style="fmInline && fmDocked ? { right: fmWidth + 'px' } : null" @scroll="annotating && resizeInk()">
         <svg v-if="viewPrefs.sharpen" class="filter-defs" aria-hidden="true"><filter id="ur-sharpen" color-interpolation-filters="sRGB"><feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -0.5 0 -0.5 3 -0.5 0 -0.5 0" /></filter></svg>
         <video ref="video" class="screen" :class="[{ fill: viewMode === 'fill' || viewMode === 'original', original: viewMode === 'original', sharp: viewPrefs.sharpen }, 'cursor-' + (viewOnly ? 'default' : cursorMode)]" :style="splitStyle || originalStyle || videoStyle" autoplay playsinline muted @resize="onVideoResize" @loadedmetadata="onVideoResize"></video>
@@ -2621,6 +2647,10 @@ button.route:hover { background: var(--surface-2); }
 .sheet-end.armed { background: var(--danger); color: #fff; }
 .ball { opacity: 0.9; transition: opacity 0.3s; }
 .twheel { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: space-between; width: 30px; height: 150px; padding: 6px 0; border-radius: 15px; background: rgba(20, 20, 30, 0.38); color: rgba(255, 255, 255, 0.85); touch-action: none; opacity: 0.55; transition: opacity 0.2s, background 0.2s; }
+.remote.portrait video.screen:not(.fill) { object-position: 50% 0%; } /* 竖屏画面靠上（指针换算按 object-position 计算，见 pointer.js contentRect） */
+.remote.portrait .twheel { top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); transform: none; right: 18px; } /* 放到画面下方黑边，不再盖住对方窗口右侧的滚动条 */
+.remote.portrait .privacy-chip, .remote.portrait .privacy-hint { top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); } /* 底部居中留给提示消息 */
+.remote.portrait .privacy-chip, .remote.portrait .privacy-hint { left: 12px; right: auto; transform: none; max-width: calc(100% - 90px); } /* 右下角留给悬浮球 */
 .twheel i { flex: 1; width: 3px; margin: 6px 0; border-radius: 2px; background: rgba(255, 255, 255, 0.45); }
 .twheel.active { opacity: 1; background: rgba(20, 20, 30, 0.65); }
 .ball.idle { opacity: 0.45; }
