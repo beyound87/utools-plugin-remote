@@ -69,7 +69,7 @@ async function countMappings(stunUrls) {
                 const c = event.candidate;
                 if (c.protocol !== 'udp') return;
                 if (c.type === 'host') hosts.add(`${c.address}:${c.port}`);
-                else if (c.type === 'srflx' && c.port) mapped.add(`${c.address}:${c.port}`);
+                else if (c.type === 'srflx' && c.port) mapped.add(`${c.foundation || ''}|${c.address}|${c.port}`); // foundation：同一块网卡（同一本地端口）发出的公网映射编号相同
             };
         });
         await pc.setLocalDescription(await pc.createOffer());
@@ -79,7 +79,14 @@ async function countMappings(stunUrls) {
     } finally {
         pc.close();
     }
-    return { hosts: hosts.size, mapped: mapped.size };
+    // 按“网卡 + 公网 IP”分组数端口：同一块网卡、同一公网 IP 却对两个服务器给出不同端口 = 对称型 NAT。
+    // 不再拿总数和网卡数比：虚拟网卡（VMware、VPN 等）会把网卡数撑大、掩盖对称型；多线出口（不同服务器看到不同公网 IP）也不算对称型
+    const perBaseIp = new Map();
+    for (const key of mapped) {
+        const group = key.slice(0, key.lastIndexOf('|'));
+        perBaseIp.set(group, (perBaseIp.get(group) || 0) + 1);
+    }
+    return { hosts: hosts.size, mapped: mapped.size, maxPerIp: perBaseIp.size ? Math.max(...perBaseIp.values()) : 0 };
 }
 
 /** 本机有没有可用的公网 IPv6（向支持 IPv6 的 STUN 服务器询问，拿到 IPv6 公网地址即可用） */
@@ -126,9 +133,11 @@ export async function detectNat(stunUrls = DIAG_STUN, fallback = FALLBACK_STUN) 
 }
 
 /** 两个 STUN 服务器都可达时，根据本地网卡数与公网地址数判断 NAT 类型 */
-export function classifyNat({ hosts, mapped }) {
+export function classifyNat({ hosts, mapped, maxPerIp }) {
     if (!mapped) return 'unknown';
     if (!hosts) return 'unknown';
+    // 对称型 NAT 的特征：同一个公网 IP 对不同服务器分配不同端口（端口数多于网卡数）；只是公网 IP 不同 = 多线出口
+    if (Number.isFinite(maxPerIp)) return maxPerIp > 1 ? 'symmetric' : 'open'; // 同一网卡同一公网 IP 下端口数
     return mapped > hosts ? 'symmetric' : 'open';
 }
 

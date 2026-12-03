@@ -79,6 +79,10 @@ test('NAT classification compares mapped addresses with local interfaces', () =>
     assert.equal(classifyNat({ hosts: 1, mapped: 2 }), 'symmetric');
     assert.equal(classifyNat({ hosts: 2, mapped: 4 }), 'symmetric');
     assert.equal(classifyNat({ hosts: 1, mapped: 0 }), 'unknown');
+    assert.equal(classifyNat({ hosts: 1, mapped: 2, maxPerIp: 1 }), 'open', 'multi-exit: two public IPs, one port each');
+    assert.equal(classifyNat({ hosts: 1, mapped: 2, maxPerIp: 2 }), 'symmetric', 'same public IP, different ports');
+    assert.equal(classifyNat({ hosts: 3, mapped: 2, maxPerIp: 2 }), 'symmetric', 'virtual adapters must not mask a symmetric NAT');
+    assert.equal(classifyNat({ hosts: 2, mapped: 2, maxPerIp: 1 }), 'open', 'two NICs, one mapping each');
 });
 
 test('locations are shown in Chinese', () => {
