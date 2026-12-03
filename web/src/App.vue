@@ -83,7 +83,7 @@ onMounted(() => {
         code.value = formatDeviceCode(match[1]);
         step.value = 'password';
         hubPwd.value = true; // 设备中心风格：露出密码框（只设 step 时那里看不到，扫码后还得再点“下一步”）
-        if (key) scanKey.value = key[1]; // 一次性扫码口令：不填进密码框（和对方电脑上的临时密码不是一回事）
+        if (key) [scanKey.value, scanFor] = [key[1], match[1]]; // 一次性扫码口令：不填进密码框（和对方电脑上的临时密码不是一回事）
         history.replaceState(null, '', location.pathname);
         // 不自动连接：链接可能是别人发来、指向陌生电脑的。设备码已填好，看一眼再点“连接”（对方电脑仍需点允许）
         if (key) error.value = t('已填好设备码 {code}，确认是你要连接的电脑后点“连接”（已带上一次性扫码口令，无需输入密码）', { code: code.value });
@@ -91,6 +91,8 @@ onMounted(() => {
 });
 
 const scanKey = ref(''); // 扫码带来的一次性口令（只能用一次；密码框里填了密码就用密码）
+let scanFor = ''; // 口令对应的设备码
+watch(code, (value) => scanKey.value && normalizeDeviceCode(value) !== scanFor && (scanKey.value = '')); // 改了设备码：口令不属于新电脑，清掉（占位文字也随之恢复）
 const pad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'paste', '0', 'del'];
 /** 数字键盘上的“粘贴”：读取剪贴板里对方发来的设备码（整段邀请也能识别） */
 async function pastePad() {
@@ -166,7 +168,10 @@ function connect(target = code.value) {
     });
     remote.value = session;
     view.value = 'session';
-    webIdentity().then((identity) => session.connect({ signalUrl: signalUrl(), code: deviceCode, password: password.value.trim() || scanKey.value, scan: Boolean(scanKey.value) && !password.value.trim(), identity, name: webDeviceName(), prefs: { preset: store.ctlPreset, audio: store.ctlAudio } }));
+    // 扫码口令只用一次、且只用于扫到的那台电脑：取出后立刻清掉（再次连接留空密码时走“请求对方允许”，不再发已失效的口令）
+    const oneTime = !password.value.trim() && scanKey.value && scanFor === deviceCode ? scanKey.value : '';
+    scanKey.value = '';
+    webIdentity().then((identity) => session.connect({ signalUrl: signalUrl(), code: deviceCode, password: password.value.trim() || oneTime, scan: Boolean(oneTime), identity, name: webDeviceName(), prefs: { preset: store.ctlPreset, audio: store.ctlAudio } }));
     lastCode.value = deviceCode;
     const name = store.recent.find((item) => item.code === deviceCode)?.name || '';
     const entered = password.value;

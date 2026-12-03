@@ -261,23 +261,6 @@ function preferCodec(transceiver, codec) {
     }
 }
 
-function isMobileDevice() {
-    const nav = globalThis.navigator;
-    return Boolean(nav?.userAgentData?.mobile) || /Android|iPhone|iPad|iPod|Mobile/i.test(nav?.userAgent || '');
-}
-
-/** 不接收 AV1（对方会改用其他编码） */
-function withoutAv1(transceiver) {
-    const all = globalThis.RTCRtpReceiver?.getCapabilities?.('video')?.codecs || [];
-    const kept = all.filter((c) => !/\/av1$/i.test(c.mimeType));
-    if (!transceiver.setCodecPreferences || kept.length === all.length || !kept.some((c) => !HELPER_CODEC.test(c.mimeType))) return;
-    try {
-        transceiver.setCodecPreferences(kept);
-    } catch {
-        /* 不支持则自动协商 */
-    }
-}
-
 /**
  * 控制端会话。
  * @param {object} options
@@ -300,8 +283,7 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
     file.binaryType = 'arraybuffer';
     file.onmessage = (event) => ready && event.data instanceof ArrayBuffer && onFileData?.(event.data);
     const videoTransceiver = pc.addTransceiver('video', { direction: 'recvonly' });
-    preferCodec(videoTransceiver, codec);
-    if ((!codec || codec === 'auto') && isMobileDevice()) withoutAv1(videoTransceiver); // 手机多为软件解码 AV1，费电且易卡
+    preferCodec(videoTransceiver, codec); // 手机不再改编码偏好：部分手机自带浏览器会因此拒绝连接描述；被控端对手机本就优先 H.264、AV1 排最后
     const audioTransceiver = pc.addTransceiver('audio', { direction: 'recvonly' }); // 远程声音：对方开启后才有数据
     const castTransceiver = pc.addTransceiver('video', { direction: 'sendonly' }); // 投屏：把本机屏幕推给对方，开启后才有数据
     const voiceTransceiver = pc.addTransceiver('audio', { direction: 'sendrecv' }); // 语音通话：双方麦克风，开启后才有数据

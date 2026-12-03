@@ -88,7 +88,7 @@ const sheetItems = computed(() => {
         { key: 'shot', icon: 'camera', label: '截图', run: close(takeScreenshot) },
         { key: 'rec', icon: 'video', label: state.value.recording ? '停止录制' : '录制', on: Boolean(state.value.recording), run: close(toggleRecording) },
         { key: 'info', icon: 'info', label: '电脑信息', run: close(() => togglePanel('info')) },
-        ...(state.value.platform === 'win32' && !viewOnly.value ? [{ key: 'privacy', icon: 'lock', label: state.value.privacy ? '关闭隐私屏' : '隐私屏', on: Boolean(state.value.privacy), run: close(() => props.remote.setPrivacy(!state.value.privacy)) }] : []),
+        ...(state.value.platform === 'win32' && !viewOnly.value && state.value.perms?.input !== false ? [{ key: 'privacy', icon: 'lock', label: state.value.privacy ? '关闭隐私屏' : '隐私屏', on: Boolean(state.value.privacy), run: close(() => props.remote.setPrivacy(!state.value.privacy)) }] : []),
         { key: 'touch', icon: touchMode.value === 'trackpad' ? 'target' : touchMode.value === 'direct' ? 'pointer' : 'hand', label: TOUCH_TEXT[touchMode.value], run: () => nextTouchMode() },
         { key: 'audio', icon: state.value.audio ? 'volume' : 'volume-off', label: state.value.audio ? '声音已开' : '声音已关', on: state.value.audio, run: () => toggleAudio() },
         { key: 'screen', icon: 'monitor', label: '画面', run: close(() => togglePanel('view')) },
@@ -219,7 +219,7 @@ const menuOpen = ref(false);
 const panel = ref(''); // '' | 'screens' | 'keys' | 'text' | 'files' | 'clipboard'
 // 防窥未设置提示（参考 UU）：连上 Windows 电脑、完全控制、没开隐私屏也没设自动开启时显示；点“去设置”跳到设置项
 const privacyHintClosed = ref(false);
-const showPrivacyHint = computed(() => connected.value && state.value.platform === 'win32' && state.value.mode === 'full' && !viewOnly.value && viewPrefs.privacyHint !== false && !viewPrefs.autoPrivacy && !state.value.privacy && !privacyHintClosed.value && !panel.value); // 打开面板时先收起，免得叠在一起
+const showPrivacyHint = computed(() => connected.value && state.value.platform === 'win32' && state.value.mode === 'full' && !viewOnly.value && state.value.perms?.input !== false && viewPrefs.privacyHint !== false && !viewPrefs.autoPrivacy && !state.value.privacy && !privacyHintClosed.value && !panel.value); // 打开面板时先收起，免得叠在一起
 function goPrivacySetting() {
     panel.value = 'view';
     nextTick(() => {
@@ -425,7 +425,7 @@ function sendChat() {
 }
 // 聊天面板开着时，新消息直接已读并滚到底部
 watch(
-    () => state.value.chat?.at(-1)?.seq ?? state.value.chat?.length, // 满 200 条后长度不变：按最后一条的序号判断
+    () => state.value.chat?.[state.value.chat.length - 1]?.seq ?? state.value.chat?.length, // 满 200 条后长度不变：按最后一条的序号判断
     () => {
         if (panel.value === 'chat') {
             props.remote.markChatRead();
@@ -516,7 +516,7 @@ async function loadMics() {
 }
 // 失败卡片的密码输入：只在和密码有关的失败时出现（被锁定时不出现，免得引导继续试）
 const PASSWORD_FAILS = ['密码错误', '对方没有开启“无密码请求控制”，请向对方要设备码和密码', '扫码口令只能用一次，请在对方电脑上重新扫码', '对方拒绝了你的连接请求', '对方没有确认连接请求'];
-const fastRenderOk = fastRenderSupported();
+const fastRenderOk = fastRenderSupported() && !props.touch && (typeof matchMedia !== 'function' || matchMedia('(any-pointer: fine)').matches); // 触屏设备不用低延迟显示（与 useRemoteSession 一致），不显示无效的开关
 const localMac = /Mac|iPhone|iPad/i.test(navigator.platform || '');
 const REQUEST_FAILS = ['对方拒绝了你的连接请求', '对方没有确认连接请求']; // 无密码请求被拒 / 超时：可以直接再请求一次
 const canRequestAgain = computed(() => REQUEST_FAILS.includes(state.value.message));
@@ -1234,10 +1234,11 @@ const menuStyle = computed(() => {
 });
 function onOutside(event) {
     if (!panel.value) return;
+    const byTouch = event.pointerType === 'touch' || event.pointerType === 'pen';
     const t = event.target;
     if (t.closest?.('.panel, .fm, .topbar, .dock, .menu, .ball, .ink-bar, .rec-chip, .xfer-chip, .chat-chip, .zoom-chip, .overlay, .keys-bar, .tap-play, .mini-restore, .view-only')) return;
     panel.value = '';
-    swallowUntil = Date.now() + 450; // 触屏：这次触摸随后的 touchstart / touchend 不发给对方
+    if (byTouch) swallowUntil = Date.now() + 450; // 触屏：这次触摸随后的 touchstart / touchend 不发给对方
     event.stopPropagation();
     event.preventDefault();
 }
@@ -2050,7 +2051,7 @@ function dragBall(event) {
             <button class="tb" :title="tr('传文件')" @click="openTransfer"><Icon name="transfer" size="15" /><span class="lbl">{{ tr('传文件') }}</span><b v-if="activeTransfers.length" class="badge">{{ activeTransfers.length }}</b></button>
             <button class="tb" :title="tr('聊天')" @click="togglePanel('chat')"><Icon name="message" size="15" /><span class="lbl">{{ tr('聊天') }}</span><b v-if="state.unread" class="badge">{{ state.unread }}</b></button>
             <button class="tb" :class="{ on: state.audio }" :title="state.audio ? tr('关闭远程声音') : tr('开启远程声音')" @click="toggleAudio"><Icon :name="state.audio ? 'volume' : 'volume-off'" size="15" /><span class="lbl">{{ tr('声音') }}</span></button>
-            <button v-if="state.platform === 'win32' && !viewOnly" class="tb" :class="{ on: state.privacy }" :title="state.privacy ? tr('关闭隐私屏') : tr('隐私屏：对方电脑本机屏幕变黑，旁人看不到你的操作，你这边照常')" @click="remote.setPrivacy(!state.privacy)"><Icon name="lock" size="15" /><span class="lbl">{{ tr('隐私屏') }}</span></button>
+            <button v-if="state.platform === 'win32' && !viewOnly && state.perms?.input !== false" class="tb" :class="{ on: state.privacy }" :title="state.privacy ? tr('关闭隐私屏') : tr('隐私屏：对方电脑本机屏幕变黑，旁人看不到你的操作，你这边照常')" @click="remote.setPrivacy(!state.privacy)"><Icon name="lock" size="15" /><span class="lbl">{{ tr('隐私屏') }}</span></button>
             <button class="tb" :class="{ rec: state.recording }" :title="tr('更多：截图、录制、文件、命令行、对方电脑')" @click="togglePanel('more')"><Icon name="more" size="15" /><span class="lbl">{{ tr('更多') }}</span><Icon class="dd" name="chevron-down" size="12" /></button>
             <button v-if="touch" class="tb" :title="tr('切换触控方式')" @click="nextTouchMode"><Icon :name="touchMode === 'trackpad' ? 'target' : touchMode === 'direct' ? 'pointer' : 'hand'" size="15" /><span class="lbl">{{ TOUCH_TEXT[touchMode] }}</span></button>
             <button v-if="touch" class="tb" :title="tr('键盘')" :disabled="viewOnly" @click="openKeyboard"><Icon name="keyboard" size="15" /><span class="lbl">{{ tr('键盘') }}</span></button>
@@ -2176,7 +2177,7 @@ function dragBall(event) {
                     </div>
                     <label class="check" :title="tr('缩小显示时文字更清楚；只在本机处理，不增加流量')"><input v-model="viewPrefs.sharpen" type="checkbox" />{{ tr('画面锐化（缩小显示时文字更清楚，较耗电）') }}</label>
                     <label v-if="state.platform === 'win32'" class="check privacy-auto" :title="tr('对方电脑本机屏幕变黑，旁人看不到你的操作')"><input v-model="viewPrefs.autoPrivacy" type="checkbox" @change="$event.target.checked && !state.privacy && remote.setPrivacy(true)" />{{ tr('连接后自动开启隐私屏') }}</label>
-                    <button v-if="state.platform === 'win32' && !viewOnly" class="btn sm" :class="state.privacy ? '' : 'primary'" style="margin-top: 6px" @click="remote.setPrivacy(!state.privacy)">{{ state.privacy ? tr('关闭隐私屏') : tr('现在开启隐私屏') }}</button>
+                    <button v-if="state.platform === 'win32' && !viewOnly && state.perms?.input !== false" class="btn sm" :class="state.privacy ? '' : 'primary'" style="margin-top: 6px" @click="remote.setPrivacy(!state.privacy)">{{ state.privacy ? tr('关闭隐私屏') : tr('现在开启隐私屏') }}</button>
                 </template>
                 <div class="hint pad dev-prefs">{{ tr('以上设置按这台电脑单独记住，下次连接自动套用') }}<button v-if="devicePrefsSaved" class="link-btn" @click="resetDevicePrefs">{{ tr('恢复默认') }}</button></div>
                 <div class="row two">
@@ -2309,7 +2310,7 @@ function dragBall(event) {
                         <button class="tile" @click="openInfo">{{ tr('电脑信息') }}<small>{{ tr('系统、配置、显示器') }}</small><i v-if="lock('systemInfo')" class="tier">{{ tr(lock('systemInfo')) }}</i></button>
                         <button v-if="state.platform === 'win32'" class="tile" :disabled="viewOnly" @click="openResolution">{{ tr('调整分辨率') }}<small>{{ tr('临时调整，结束恢复') }}</small><i v-if="lock('remoteResolution')" class="tier">{{ tr(lock('remoteResolution')) }}</i></button>
                         <button v-if="state.mode === 'full' && state.perms?.input !== false" class="tile" :class="{ rec: watching }" @click="(watching = !watching), (panel = '')">{{ watching ? tr('切换为控制') : tr('仅观看') }}<small>{{ watching ? tr('恢复鼠标键盘操作') : tr('只看不操作，防止误点') }}</small></button>
-                        <button v-if="state.platform === 'win32'" class="tile" :class="{ rec: state.privacy }" :disabled="viewOnly" @click="remote.setPrivacy(!state.privacy), (panel = '')">{{ state.privacy ? tr('关闭隐私屏') : tr('隐私屏') }}<small>{{ tr('对方屏幕变黑，你照常看') }}</small></button>
+                        <button v-if="state.platform === 'win32'" class="tile" :class="{ rec: state.privacy }" :disabled="viewOnly || state.perms?.input === false" @click="remote.setPrivacy(!state.privacy), (panel = '')">{{ state.privacy ? tr('关闭隐私屏') : tr('隐私屏') }}<small>{{ tr('对方屏幕变黑，你照常看') }}</small></button>
                     </div>
                 </template>
             </template>

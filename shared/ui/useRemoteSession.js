@@ -1292,7 +1292,7 @@ export function useRemoteSession(options = {}) {
                     if (message.type === 'session-ready') {
                         state.privacy = message.privacy === true;
                         // 自动隐私屏：连上 Windows 电脑（完全控制）后自动开启
-                        if (viewPrefs.autoPrivacy && !autoPrivacyDone && !options.monitor && !state.privacy && state.mode === 'full' && state.platform === 'win32') {
+                        if (viewPrefs.autoPrivacy && !autoPrivacyDone && !options.monitor && !state.privacy && state.mode === 'full' && state.platform === 'win32' && state.perms?.input !== false) { // 对方没给键鼠权限时被控端不允许开隐私屏
                             autoPrivacyDone = true; // 只在首次连上时自动开（断线重连不覆盖用户手动关掉的选择）；屏幕墙不触发
                             session.sendControl({ type: 'privacy', on: true });
                         }
