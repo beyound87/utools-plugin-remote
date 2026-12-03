@@ -2348,6 +2348,29 @@ function addOpsLog(entry, text) {
 function onSessionControl(entry, message) {
     if (entry.files?.handleControl(message)) return;
     if (message.type === 'switch-sides') return askSwitch(entry, message);
+    if (message.type === 'win-rects') {
+        const reply = (list) => entry.session.sendControl({ type: 'win-rects', list });
+        const r = entry.rect;
+        if (!entry.session.mode || !r || !r.width || !r.height || typeof svc?.native?.windowRectQuiet !== 'function' || String(entry.screenId || '').startsWith('window:')) return reply([]);
+        return windowSources().then((sources) => {
+            const out = [];
+            for (const s of sources) {
+                let w = null;
+                try {
+                    w = svc.native.windowRectQuiet(windowHandle(s.id));
+                } catch {
+                    /* 助手不可用 */
+                }
+                if (!w || w.width < 80 || w.height < 60) continue;
+                // 与当前画面的交集：大半在画面外的不列（在别的屏上）
+                const ix = Math.max(w.x, r.x), iy = Math.max(w.y, r.y);
+                const iw = Math.min(w.x + w.width, r.x + r.width) - ix, ih = Math.min(w.y + w.height, r.y + r.height) - iy;
+                if (iw <= 0 || ih <= 0 || iw * ih < w.width * w.height * 0.5) continue;
+                out.push({ id: s.id, name: String(s.name || '').slice(0, 80), x: (ix - r.x) / r.width, y: (iy - r.y) / r.height, w: iw / r.width, h: ih / r.height });
+            }
+            reply(out.slice(0, 30));
+        }).catch(() => reply([]));
+    }
     if (message.type === 'focus-window') {
         const reply = (data) => entry.session.sendControl({ type: 'focus-window', ...data });
         if (entry.session.mode !== 'full' || !entryPerms(entry).input || controlled.paused) return reply({ ok: false, message: '对方没有允许你操作这台电脑' });

@@ -34,7 +34,7 @@ export const SIGNAL_TYPES = new Set([
 export const CONTROL_TYPES = new Set([
     'auth-challenge', 'auth-answer', 'auth-result',
     'consent-wait', 'consent-result', 'totp-required', 'totp', 'totp-result',
-    'session-ready', 'screens', 'select-screen', 'quality', 'stats',
+    'session-ready', 'screens', 'select-screen', 'quality', 'stats', 'win-rects',
     'clipboard', 'key', 'text',
     'file-offer', 'file-accept', 'file-reject', 'file-done', 'file-cancel', 'file-hold',
     'chat', 'sysinfo-request', 'sysinfo', 'perf', 'cursor-mode', 'cursor-shape', 'audio',

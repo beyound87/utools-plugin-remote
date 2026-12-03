@@ -379,6 +379,11 @@ const services = {
             if (!isWindows || !Number.isSafeInteger(handle) || handle <= 0) return null;
             return call('windowRect', handle) || null;
         },
+        /** 只读窗口位置（最小化、隐藏的返回 null，不会把窗口弹出来） */
+        windowRectQuiet(handle) {
+            if (!isWindows || !Number.isSafeInteger(handle) || handle <= 0) return null;
+            return call('windowRectQuiet', handle) || null;
+        },
         /** 把某个窗口切到前台 */
         focusWindow(handle) {
             if (!isWindows || !Number.isSafeInteger(handle) || handle <= 0) return false;

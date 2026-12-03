@@ -40,6 +40,7 @@ public static class UrNative
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
 
@@ -592,6 +593,14 @@ public static class UrNative
             case "lock": { lock (CursorLock) RestoreCursor(); return LockWorkStation(); } // 锁屏前先恢复光标（锁屏界面上不能没有光标）
             case "clipSeq": return (long)GetClipboardSequenceNumber();
             case "windowRect": return WindowRect(Convert.ToInt64(a[0]));
+            case "windowRectQuiet": {
+                // 超级桌面：只读窗口位置，最小化 / 不可见的返回 null（不弹出窗口）
+                var hq = new IntPtr(Convert.ToInt64(a[0]));
+                if (!IsWindow(hq) || IsIconic(hq) || !IsWindowVisible(hq)) return null;
+                RECT rq;
+                if (DwmGetWindowAttribute(hq, 9, out rq, Marshal.SizeOf(typeof(RECT))) != 0 && !GetWindowRect(hq, out rq)) return null;
+                return new Dictionary<string, object> { { "x", rq.Left }, { "y", rq.Top }, { "width", rq.Right - rq.Left }, { "height", rq.Bottom - rq.Top } };
+            }
             case "foregroundRect": {
                 var fg = GetForegroundWindow();
                 if (fg == IntPtr.Zero) return null;

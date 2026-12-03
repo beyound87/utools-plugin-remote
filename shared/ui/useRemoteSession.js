@@ -93,6 +93,7 @@ export function useRemoteSession(options = {}) {
         platform: '', // 对方系统（win32 / darwin / linux），用于显示对应的组合键
         tier: options.tier || 'free', // 本次远程的有效档位
         perms: { input: true, clipboard: true, files: true, browse: true, audio: true, shell: false }, // 对方授予的权限
+        winRects: [], // 超级桌面：对方各程序窗口在画面中的位置（0~1）
         shell: null, // 当前显示的命令行标签（见下方 shells）
         shells: [], // 远程命令行标签（最多 4 个，对方同时最多开 4 个）
         procs: { list: [], total: 0, memTotal: 0, loading: false, error: '', at: 0 }, // 任务管理器
@@ -1141,6 +1142,7 @@ export function useRemoteSession(options = {}) {
         state.platform = '';
         state.tier = options.tier || 'free';
         state.perms = { input: true, clipboard: true, files: true, browse: true, audio: true, shell: false };
+        state.winRects = [];
         state.secureDesktop = false;
         state.peers = 0;
         resetShells();
@@ -1322,6 +1324,9 @@ export function useRemoteSession(options = {}) {
                     onBrowse(message);
                 } else if (message.type.startsWith('shell-') || message.type === 'proc-result') {
                     onOps(message);
+                } else if (message.type === 'win-rects') {
+                    const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+                    state.winRects = Array.isArray(message.list) ? message.list.filter((w) => w && typeof w.id === 'string' && num(w.x) && num(w.y) && num(w.w) && num(w.h)).slice(0, 30).map((w) => ({ id: w.id, name: String(w.name || '').slice(0, 80), x: w.x, y: w.y, w: w.w, h: w.h })) : [];
                 } else if (message.type === 'focus-window') {
                     if (!message.ok) notice(typeof message.message === 'string' ? message.message.slice(0, 60) : '切换窗口失败');
                 } else if (message.type === 'switch-sides') {
@@ -1906,6 +1911,8 @@ export function useRemoteSession(options = {}) {
         /** 对方的窗口列表（Windows）：刷新、切到前台 */
         refreshWindows: () => session?.sendControl({ type: 'screens-request' }),
         focusWindow: (id) => !state.watching && session?.sendControl({ type: 'focus-window', id }),
+        /** 超级桌面：请对方报告各程序窗口在当前画面中的位置（结果在 state.winRects） */
+        requestWinRects: () => session?.sendControl({ type: 'win-rects' }),
         switchSides,
         syncFolder,
         /** 上传到对方当前打开的文件夹 */
