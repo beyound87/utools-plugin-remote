@@ -35,7 +35,7 @@ const props = defineProps({
     fit: { type: String, default: 'contain' }, // 画面显示：contain 适应窗口（保持比例）/ fill 铺满
     showStats: { type: Boolean, default: true } // 显示线路、延迟、帧率
 });
-const emit = defineEmits(['close', 'fullscreen', 'reveal', 'mini', 'thumb', 'switch', 'opacity']);
+const emit = defineEmits(['close', 'fullscreen', 'reveal', 'mini', 'thumb', 'switch', 'opacity', 'fit']);
 // 置顶小窗：缩到屏幕角落保持在最上层，边看远程边做别的事；只留画面，悬停显示“还原”
 const mini = ref(false);
 function toggleMini() {
@@ -2261,6 +2261,7 @@ function dragBall(event) {
                         <span class="grow">{{ tr('只看某个窗口') }} <small>{{ state.screens.filter((x) => x.kind === 'window').length }} {{ tr('个') }}</small></span>
                         <i v-if="lock('windowShare')" class="tier">{{ tr(lock('windowShare')) }}</i><Icon class="chev" name="chevron-right" size="14" />
                     </button>
+                    <button v-if="canMini && String(state.screen || '').startsWith('window:') && videoSize.w" class="btn soft sm fit-btn" :title="tr('把本机远程窗口调成对方那个程序窗口的比例，像在本机打开它一样')" @click="emit('fit', { w: videoSize.w, h: videoSize.h })">{{ tr('窗口贴合画面') }}</button>
                     <div v-if="showWindows || state.screens.some((x) => x.kind === 'window' && x.id === state.screen)" class="win-list">
                         <button v-for="s in state.screens.filter((x) => x.kind === 'window')" :key="s.id" class="win-item" :class="{ on: s.id === state.screen }" :title="s.name" @click="selectScreen(s.id)">
                             <span class="win-ico">{{ winInitial(s.name) }}</span><span class="ellipsis">{{ s.name }}</span>

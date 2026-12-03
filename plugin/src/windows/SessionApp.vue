@@ -353,7 +353,7 @@ window.addEventListener('beforeunload', (event) => {
 </script>
 
 <template>
-    <RemoteView :remote="remote" :ask-ai="askAi" :style="style" :title="title" :fit="fit" :show-stats="showStats" :auto-clipboard="clipboardSync" :start-panel="startPanel" :watch-only="watchOnly" :other-sessions="otherSessions" @switch="(id) => child?.send('switch-session', id)" @thumb="(img) => child?.send('thumb', img)" can-reveal :can-mini="canMini" @mini="setMini" @opacity="(v) => child?.send('opacity', v)" @close="close" @fullscreen="fullscreen" @reveal="reveal" />
+    <RemoteView :remote="remote" :ask-ai="askAi" @fit="(size) => child?.send('fit', size)" :style="style" :title="title" :fit="fit" :show-stats="showStats" :auto-clipboard="clipboardSync" :start-panel="startPanel" :watch-only="watchOnly" :other-sessions="otherSessions" @switch="(id) => child?.send('switch-session', id)" @thumb="(img) => child?.send('thumb', img)" can-reveal :can-mini="canMini" @mini="setMini" @opacity="(v) => child?.send('opacity', v)" @close="close" @fullscreen="fullscreen" @reveal="reveal" />
     <div v-if="askClose" class="close-ask" @click.self="askClose = false">
         <div class="close-card">
             <b>{{ tr('结束远程并关闭窗口？') }}</b>

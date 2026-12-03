@@ -234,7 +234,7 @@ function alive(win) {
 }
 
 const services = {
-    version: '0.5.51',
+    version: '0.5.52',
     /** 本机网卡地址指纹：换了网络时会变（远程期间据此通知控制端重新找线路） */
     netSignature() {
         const list = [];
@@ -894,6 +894,32 @@ const services = {
         },
         /** 小窗不透明度（0.3 ~ 1） */
 /** 窗口位置（DIP） */
+        /** 窗口内容区贴合画面比例（只看对方某个窗口时，本机窗口像那个程序的窗口一样大小）：不超过所在屏幕工作区的 90% */
+        fit(id, width, height) {
+            const win = windows.get(id);
+            if (!alive(win) || !(width > 0) || !(height > 0) || width > 20000 || height > 20000) return false;
+            try {
+                if (win.isMaximized?.()) win.unmaximize();
+                if (win.isFullScreen?.()) return false;
+                const old = win.getBounds();
+                const ut = window.utools;
+                const area = (typeof ut?.getDisplayMatching === 'function' ? ut.getDisplayMatching(old) : ut?.getPrimaryDisplay?.())?.workArea;
+                if (!area) return false;
+                const [cw, ch] = win.getContentSize();
+                const frameW = old.width - cw;
+                const frameH = old.height - ch;
+                const scale = Math.min(1, (area.width * 0.9 - frameW) / width, (area.height * 0.9 - frameH) / height);
+                const w = Math.max(360, Math.round(width * scale));
+                const h = Math.max(240, Math.round(height * scale));
+                const x = Math.round(Math.min(Math.max(area.x, old.x + old.width / 2 - (w + frameW) / 2), area.x + area.width - w - frameW));
+                const y = Math.round(Math.min(Math.max(area.y, old.y + old.height / 2 - (h + frameH) / 2), area.y + area.height - h - frameH));
+                win.setBounds({ x, y, width: w + frameW, height: h + frameH });
+                return true;
+            } catch {
+                return false;
+            }
+        },
+        /** 置顶小窗：缩到屏幕右下角并保持在最上层（边看远程边干别的）；再次调用还原 */
         bounds(id) {
             const win = windows.get(id);
             if (!alive(win)) return null;

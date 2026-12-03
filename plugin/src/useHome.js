@@ -413,6 +413,8 @@ export function useHome() {
                         if (typeof message.data === 'string' && sessions.list.some((s) => s.id === message.data)) svc.windows.focus(message.data);
                     } else if (message.type === 'mcp-result') {
                         onMcpResult(message.data);
+                    } else if (message.type === 'fit') {
+                        if (message.data && Number.isFinite(message.data.w) && Number.isFinite(message.data.h)) svc.windows.fit?.(id, Math.round(message.data.w), Math.round(message.data.h));
                     } else if (message.type === 'ai') {
                         // 命令行 AI 助手：远程窗口发来对话，主窗口调用 uTools 自带 AI（uTools 7.0+），只回文字，不执行任何命令
                         const req = message.data?.req;
