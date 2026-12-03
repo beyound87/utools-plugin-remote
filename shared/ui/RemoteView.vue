@@ -951,6 +951,7 @@ watch(
 function openShell() {
     togglePanel('shell');
     if (panel.value !== 'shell') return;
+    if (state.value.perms?.shell === false) return; // 对方没开命令行权限：只显示说明，不去尝试打开
     if (!state.value.shell.id) props.remote.shellOpen();
     nextTick(() => {
         document.getElementById('ur-shell')?.focus();
@@ -2316,6 +2317,14 @@ function dragBall(event) {
                 <div class="panel-title">{{ tr('切换到另一台电脑') }}</div>
                 <button v-for="s in otherSessions" :key="s.id" class="mi" @click="(emit('switch', s.id), (panel = ''))">{{ s.name }}<small>{{ s.stage === 'connected' ? tr('（已连接）') : s.stage === 'failed' ? tr('（已断开）') : tr('（连接中）') }}</small></button>
             </template>
+            <template v-else-if="panel === 'shell' && state.perms?.shell === false">
+                <div class="perm-off">
+                    <div class="perm-off-icon"><Icon name="lock" size="22" /></div>
+                    <b>{{ tr('对方没有允许命令行') }}</b>
+                    <p>{{ tr('命令行与任务管理器属于高风险权限，默认不开启。请对方在确认窗口勾选“命令行与任务管理器”，或在 uRemote 设置 → 被控与安全 → 权限与访问控制 中开启后重新连接。') }}</p>
+                    <button class="btn sm" @click="panel = ''">{{ tr('关闭') }}</button>
+                </div>
+            </template>
             <template v-else-if="panel === 'shell'">
                 <div class="row"><span class="panel-title grow">{{ tr('对方的命令行') }}</span>
                     <button class="btn soft sm" :title="tr('缩小字号')" :disabled="shellFont <= 11" @click="setShellFont(-1)">A-</button>
@@ -2651,6 +2660,10 @@ button.route:hover { background: var(--surface-2); }
 .chat-chip { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 4; max-width: min(420px, 90%); padding: 8px 14px; border: 0; border-radius: var(--radius); background: rgba(20, 20, 30, 0.9); color: #fff; font-size: 13px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .remote[data-style='console'] .rec-chip { left: 180px; } /* 避开左上角的性能信息 */
 .rec-chip { position: absolute; left: 12px; top: 12px; z-index: 3; padding: 6px 12px; border: 0; border-radius: var(--radius-pill); background: rgba(220, 38, 38, 0.92); color: #fff; font-size: 12px; cursor: pointer; }
+.perm-off { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 18px; text-align: center; }
+.perm-off-icon { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-2, rgba(127, 127, 127, 0.12)); color: var(--text-2); }
+.perm-off b { font-size: 14px; }
+.perm-off p { margin: 0; max-width: 360px; font-size: 12.5px; line-height: 1.6; color: var(--text-3); }
 .privacy-chip { top: 84px; background: rgba(15, 23, 42, 0.92); }
 .privacy-hint { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 6px 8px 6px 14px; border-radius: var(--radius-pill); background: rgba(15, 23, 42, 0.9); color: #fff; font-size: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
 .privacy-hint span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
