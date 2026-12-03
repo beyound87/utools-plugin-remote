@@ -184,7 +184,11 @@ export async function verifyAnswer(verifiers, challenge, answer, fingerprints) {
         return { ok: false };
     }
     const context = { ...fingerprints, serverNonce: challenge.serverNonce, clientNonce: answer.clientNonce };
-    for (const verifier of verifiers) {
+    // 公开类口令（无密码请求、演示、扫码、共享）先验：否则攻击者可在一个答案里同时放“固定密码的猜测”和一个公开口令，
+    // 猜错时落到公开口令（不计错误次数），猜对时返回固定密码——等于绕过错误锁定无限猜密码
+    const isPublic = (id) => id === 'request' || id === 'broadcast' || id === 'scan' || String(id).startsWith('share:');
+    const ordered = [...verifiers].sort((a, b) => Number(isPublic(b.id)) - Number(isPublic(a.id)));
+    for (const verifier of ordered) {
         if (!challenge.entries.some((entry) => entry.id === verifier.id)) continue;
         const provided = answer.proofs.find((item) => item && item.id === verifier.id);
         if (!provided || typeof provided.proof !== 'string') continue;

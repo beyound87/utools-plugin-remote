@@ -924,13 +924,15 @@ function playChime() {
     }
 }
 
+const requestAskAt = new Map(); // 无密码请求：来源 → 上次弹确认窗的时间
+const REQUEST_ASK_GAP_MS = 20000;
 function consentFor(entry, info = {}) {
     const caller = entry.caller || {};
     const grantKey = caller.from && caller.fp ? `${caller.from}|${caller.fp}` : '';
     if (grantKey && info.id !== 'request' && info.id !== 'scan' && !shareById(info.id) && !endedByLocal(caller)) { // 扫码口令一律本机确认，掉线重连也不沿用
         // 同一台设备刚才的远程掉线了（会话还没彻底结束，或 60 秒内结束）：沿用当时的授权
         const stale = [...sessions.values()].find((e) => e !== entry && e.mode && e.perms && e.caller?.from === caller.from && e.caller?.fp === caller.fp && e.session.pc?.connectionState !== 'connected');
-        const grant = stale ? { mode: stale.mode, perms: stale.perms } : recentGrants.get(grantKey)?.until > Date.now() ? recentGrants.get(grantKey) : null;
+        const grant = stale ? { mode: stale.mode, perms: stale.perms } : !settings.approveAll && recentGrants.get(grantKey)?.until > Date.now() ? recentGrants.get(grantKey) : null; // 要求每次确认时不沿用刚结束的授权
         if (grant) {
             recentGrants.delete(grantKey);
             if (stale) stale.session.end('replaced');
@@ -939,6 +941,13 @@ function consentFor(entry, info = {}) {
         }
     }
     const request = info.id === 'request'; // 无密码请求：信任的设备也必须确认，且不能借此设为信任
+    if (request) {
+        const key = caller.from ? `dev:${caller.from}` : `ip:${caller.ip || ''}`;
+        const last = requestAskAt.get(key) || 0;
+        if (Date.now() - last < REQUEST_ASK_GAP_MS) return Promise.resolve(null); // 太频繁：直接拒绝，不弹窗
+        requestAskAt.set(key, Date.now());
+        if (requestAskAt.size > 200) requestAskAt.delete(requestAskAt.keys().next().value);
+    }
     const share = shareById(info.id); // 需要确认的共享密码：同样必须确认，权限不超过共享设定
     entry.request = request;
     if (share) {
@@ -1615,7 +1624,7 @@ function onSignal(message) {
         callerBySid.set(message.sid, caller);
         if (callerBySid.size > 50) callerBySid.delete(callerBySid.keys().next().value);
         // 局域网直连不受 IP 白名单限制（与设置页说明一致），但只认私网来源：端口被映射到公网时仍按白名单检查
-        const lanCall = String(message.sid || '').startsWith('lan') && isPrivateIp(caller.ip);
+        const lanCall = String(message.sid || '').startsWith('lan') && isPrivateIp(caller.ip) && !/^(127\.|::1$)/.test(caller.ip); // 回环来源多为端口转发进来的外部连接，不按局域网豁免
         // 本机刚请这台电脑“交换控制方向”：本机主动发起，不受信任名单与 IP 白名单限制（黑名单照常）
         const switching = hasSwitchToken(caller.from);
         // 关闭了“允许他人远程协助”：只有我的设备（与本机发起的交换）能连

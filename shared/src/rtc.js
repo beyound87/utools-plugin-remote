@@ -60,7 +60,7 @@ export function pickSendCodec(negotiated, { efficient = false, banned = false, c
  * 预测候选的优先级低于真实公网地址、高于中继：不影响正常直连，打不通也只多几次探测。
  * @returns {(candidate: RTCIceCandidate) => object[]} 返回需要补发的候选（只在首次识别出对称型时返回一次）
  */
-export function createPortPredictor(count = 4) {
+export function createPortPredictor(count = 16) { // 猜 16 个：公司出口同时有很多人在用，端口被别人占掉几个后仍能撞上（实测公司出口按 +1 顺序分配）
     const ports = new Map();
     const done = new Set();
     let seq = 0;
