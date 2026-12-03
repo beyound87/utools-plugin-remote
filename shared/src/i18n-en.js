@@ -1831,5 +1831,7 @@ export default {
     '选择文件，直接用对方电脑的默认打印机打印（支持 PDF、文本和图片；Office 文档请先另存为 PDF）': 'Pick files to print on the other computer\'s default printer (PDF, text and images; save Office documents as PDF first)',
     '「{name}」不能远程打印（支持 PDF、文本和图片；Office 文档请先另存为 PDF）': '"{name}" can\'t be printed remotely (PDF, text and images; save Office documents as PDF first)',
     '已填好设备码 {code}，确认是你要连接的电脑后点“连接”': 'Device ID {code} is filled in. Make sure it is the computer you want, then tap Connect',
-    '上一次读取还没完成，请稍候': 'The previous request is still running; please wait'
+    '上一次读取还没完成，请稍候': 'The previous request is still running; please wait',
+    '已记住密码，可直接进入': 'Password saved — connects directly',
+    '已开启，但这台电脑还没同步到账号密钥（需输入密码）': 'On, but this computer has not synced the account key yet (password needed)'
 };

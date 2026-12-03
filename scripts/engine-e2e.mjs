@@ -126,7 +126,14 @@ try {
 
     // 交换控制方向（本机为被请求方）：只认对方自己的设备码；本机在提示条上同意后交给主窗口去连
     {
-        const pwS = await engine.evaluate(() => window.engine.device.tempPassword);
+        // 上一个远程结束后临时密码会异步更换：等它稳定（连续两次读到同一个）再用，否则偶尔拿到旧密码导致连接失败
+        let pwS = await engine.evaluate(() => window.engine.device.tempPassword);
+        for (let i = 0; i < 20; i++) {
+            await sleep(250);
+            const again = await engine.evaluate(() => window.engine.device.tempPassword);
+            if (again === pwS) break;
+            pwS = again;
+        }
         const ctlS = await page(harness);
         const me = await ctlS.evaluate(() => window.uremoteTest.newIdentity());
         out.switchConnect = (await ctlS.evaluate(([c, p, id]) => window.uremoteTest.connect(c, p, { identity: id, name: '测试A' }).then((r) => r.ok), [ready.code, pwS, me.identity]));

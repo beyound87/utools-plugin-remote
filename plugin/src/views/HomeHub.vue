@@ -417,7 +417,7 @@ function statsText(s) {
                 <div class="info">
                     <div><span>{{ tr('设备码') }}</span><b class="mono">{{ h.formatDeviceCode(current.code) }}</b></div>
                     <div><span>{{ tr('来源') }}</span><b>{{ { mine: tr('我的设备（同一 uTools 账号）'), book: tr('地址簿收藏'), recent: tr('最近连接'), lan: tr('同一局域网自动发现') }[current.kind] }}</b></div>
-                    <div v-if="current.kind === 'mine'"><span>{{ tr('免密连接') }}</span><b>{{ current.trust ? tr('已开启，可直接进入') : tr('未开启（需输入密码）') }}</b></div>
+                    <div v-if="current.kind === 'mine'"><span>{{ tr('免密连接') }}</span><b>{{ mineKeyless(current) ? tr('已开启，可直接进入') : savedPassword(current.code) ? tr('已记住密码，可直接进入') : current.trust ? tr('已开启，但这台电脑还没同步到账号密钥（需输入密码）') : tr('未开启（需输入密码）') }}</b></div>
                     <div v-else-if="passwordless"><span>{{ tr('密码') }}</span><b>{{ tr('已在地址簿记住') }}</b></div>
                     <div v-if="current.lastAt || recentOf(current.code)?.lastAt"><span>{{ tr('上次连接') }}</span><b>{{ lastText(current.lastAt || recentOf(current.code)?.lastAt) }}</b></div>
                     <div v-if="current.note || recentOf(current.code)?.note"><span>{{ tr('备注') }}</span><b>{{ current.note || recentOf(current.code)?.note }}</b></div>
