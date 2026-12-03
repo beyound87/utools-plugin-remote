@@ -234,7 +234,7 @@ function alive(win) {
 }
 
 const services = {
-    version: '0.5.25',
+    version: '0.5.26',
     /** 本机网卡地址指纹：换了网络时会变（远程期间据此通知控制端重新找线路） */
     netSignature() {
         const list = [];
@@ -394,6 +394,23 @@ const services = {
 
     files: {
         /** 默认接收目录：下载目录/uRemote */
+        /** 清理被远程录像：接收目录/被远程录像 下超过 30 天、或总量超过 20GB 时最旧的录像 */
+        pruneRecordings(receive) {
+            try {
+                const fsx = require('fs');
+                const dir = path.join(String(receive || ''), '被远程录像');
+                const files = fsx.readdirSync(dir).filter((n) => /^被远程录像-.*\.webm$/.test(n)).map((n) => { const full = path.join(dir, n); const st = fsx.statSync(full); return { full, size: st.size, at: st.mtimeMs }; }).sort((a, b) => a.at - b.at);
+                let total = files.reduce((s, f) => s + f.size, 0);
+                const now = Date.now();
+                for (const f of files) {
+                    if (now - f.at <= 30 * 86400000 && total <= 20 * 1024 ** 3) break;
+                    fsx.rmSync(f.full, { force: true });
+                    total -= f.size;
+                }
+            } catch {
+                /* 目录不存在等：忽略 */
+            }
+        },
         /** 剪贴板文件的临时存放目录 */
         clipTempDir() {
             // macOS / Linux 的 /tmp 为多用户共享：放到本用户目录下，避免被其他本机用户读取或抢先建链接

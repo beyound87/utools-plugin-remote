@@ -1574,6 +1574,10 @@ function onLanConnection(conn) {
         clearTimeout(helloTimer);
         clearTimeout(offerTimer);
         if (sid) lanConns.delete(sid); // 信令断开不影响已建立的远程
+        if (sid && !sessions.has(sid)) {
+            iceBySid.delete(sid); // 还没建立远程就断了：待连接记录一并清掉
+            callerBySid.delete(sid);
+        }
     });
 }
 let lanDirectOn = false;
@@ -1647,6 +1651,10 @@ function onSignal(message) {
         // 真正结束由对方经数据通道发来的“bye”或连接断开决定
         const entry = sessions.get(message.sid);
         if (entry && !entry.session.mode) entry.session.end('peer');
+        if (!entry) {
+            iceBySid.delete(message.sid); // 还没建立会话就结束了：待连接记录清掉
+            callerBySid.delete(message.sid);
+        }
     } else if (message.type === 'help-request') {
         onHelpSignal(message);
     } else if (message.type === 'wake-request') {
@@ -1913,6 +1921,7 @@ async function saveIncomingRecord(entry, rec) {
             for (let i = 0; i < blob.size; i += 1 << 20) svc.files.write(token, new Uint8Array(await blob.slice(i, i + (1 << 20)).arrayBuffer()));
             sinkToken = null;
             svc.files.finish(token);
+            svc.files.pruneRecordings?.(receiveDir()); // 长期挂机不能把磁盘录满：超过 20GB 或 30 天的旧录像删掉
         } catch (error) {
             if (sinkToken) {
                 try {
@@ -1937,7 +1946,7 @@ function stopIncomingRecord(entry) {
 }
 function recordIncoming(entry, track) {
     stopIncomingRecord(entry);
-    if (!track || typeof MediaRecorder === 'undefined' || entry.broadcast || !sessions.has(entry.sid)) return; // 演示观众不录；会话已结束不录
+    if (!track || typeof MediaRecorder === 'undefined' || entry.broadcast || entry.monitor || !sessions.has(entry.sid)) return; // 演示观众、屏幕墙不录；会话已结束不录
     const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
     if (!mimeType) return;
     try {
@@ -2303,7 +2312,9 @@ function handleOps(entry, message) {
         entry.shells.delete(message.id);
         svc.ops.closeShell(message.id);
     } else if (message.type === 'proc-list') {
-        svc.ops.list().then((list) => {
+        if (entry.procBusy) return reply({ type: 'proc-result', req, ok: false, error: '上一次读取还没完成，请稍候' });
+        entry.procBusy = true;
+        svc.ops.list().finally(() => (entry.procBusy = false)).then((list) => {
             // 单条控制消息有大小上限：按内存从大到小取前面的进程
             let rows = list.slice(0, 300);
             while (rows.length > 20 && JSON.stringify(rows).length * 1.5 > 56000) rows = rows.slice(0, Math.floor(rows.length * 0.8));

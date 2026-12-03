@@ -424,6 +424,7 @@ export function useHome() {
                     } else if (message.type === 'reveal') {
                         revealFile(typeof message.data === 'string' ? message.data : '');
                     } else if (message.type === 'closed') {
+                        svc.windows.close?.(id); // 窗口已关：清掉后台的窗口记录与消息处理（否则每关一个窗口留一条）
                         onMcpWindowClosed(id);
                         toggleShareBar(id, null); // 会话窗口关了：细条一起关
                         const entry = sessions.list.find((s) => s.id === id);

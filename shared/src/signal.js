@@ -238,6 +238,7 @@ export function createDeviceLink({ baseUrl, identity, codeSalt = 0, name = '', s
 
     function schedule() {
         if (closed) return;
+        clearTimeout(retryTimer); // 只保留一个重连计时器（否则可能同时连两次）
         // 1s, 2s, 4s … 最长 30s，带随机抖动，避免大量设备同时重连
         const delay = Math.min(30000, 1000 * 2 ** Math.min(attempt, 5)) * (0.75 + Math.random() * 0.5);
         attempt += 1;

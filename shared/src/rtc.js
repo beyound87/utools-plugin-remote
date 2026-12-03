@@ -325,6 +325,7 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
         castTrack?.stop();
         voiceTrack?.stop();
         fastView?.stop();
+        clearTimeout(authTimer);
         clearTimeout(settleTimer);
         clearTimeout(restartGuard);
         clearTimeout(restartTimer);

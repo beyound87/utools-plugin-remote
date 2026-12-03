@@ -154,7 +154,14 @@ export function attachFastRender(receiver) {
         failures += 1;
         goodStreak = 0;
         reset();
-        if (failures >= 5) gaveUp = true; // 短时间内屡次失败：本次远程不再尝试低延迟解码，原画面照常显示
+        if (failures >= 5 && !gaveUp) {
+            gaveUp = true; // 短时间内屡次失败：先停用低延迟解码，原画面照常显示
+            setTimeout(() => {
+                if (stopped) return;
+                gaveUp = false; // 10 分钟后再试（偶发的解码器问题多半已过去；长会话不一直停在慢的显示方式）
+                failures = 0;
+            }, 10 * 60 * 1000);
+        }
     }
     function ensureDecoder(codec) {
         if (decoder && configured === codec) return true;
