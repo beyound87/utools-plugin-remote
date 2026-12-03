@@ -1162,7 +1162,7 @@ export function useRemoteSession(options = {}) {
         if (lan && !options.lanConnect) return setStage('failed', '当前环境不支持局域网直连');
         // 不填密码：向对方发出“请求控制”，由对方点允许（对方需开启该功能）
         const request = !String(password || '').trim();
-        lastParams = { signalUrl, code: deviceCode, password: request ? REQUEST_PASSWORD : password, identity, name, prefs, request, lan, codecAuto: Boolean(params.codecAuto), scan: Boolean(params.scan) };
+        lastParams = { signalUrl, code: deviceCode, password: request ? REQUEST_PASSWORD : password, identity, name, prefs, request, lan, codecAuto: Boolean(params.codecAuto), scan: Boolean(params.scan), noFast: Boolean(params.noFast), typed: Boolean(params.typed) }; // noFast / typed 重连时必须保留（否则“关掉低延迟显示再试”会无限循环）
         userClosed = false;
         if (!wasLive) {
             routesSeen.clear();
@@ -1232,8 +1232,13 @@ export function useRemoteSession(options = {}) {
             netSignature: options.netSignature || null, // 插件：本机网卡地址（变了就立即重新找线路）
             deviceCode: lastParams.code || '', // 核验对方设备身份证明用（按局域网 IP 直连时为空）
             lanHost: lastParams.lan?.host || '', // 按 IP 直连：按地址记住对方设备，下次身份不同即拒绝
-            fastRender: viewPrefs.fastRender !== false, // 低延迟显示（绕过浏览器视频缓冲）
+            fastRender: viewPrefs.fastRender !== false && !lastParams.noFast, // 低延迟显示（绕过浏览器视频缓冲）；建连失败过则本次不用
             onStatus: ({ stage, message, reason }) => {
+                // 低延迟显示在这个浏览器上建不起连接（部分手机浏览器 / 内置浏览器支持不全）：关掉它自动重试一次
+                if (stage === 'failed' && reason === 'create-fast' && !lastParams.noFast) {
+                    lastParams.noFast = true;
+                    return setTimeout(() => !userClosed && reconnect({ force: true, unsent: true }), 200); // unsent：连接请求还没发出去（扫码口令也没用掉），可以重试
+                }
                 // 对方建立连接出错（reason=error）且指定了编码：多半是对方不支持该编码
                 if (stage === 'failed' && !everConnected && viewPrefs.codec !== 'auto' && !lastParams.codecAuto && reason === 'error') {
                     lastParams.codecAuto = true; // 多半是对方不支持所选编码
@@ -1241,6 +1246,8 @@ export function useRemoteSession(options = {}) {
                     return setTimeout(() => !userClosed && reconnect({ force: true }), 300); // 此时阶段还停在“连接中”（rtc 已结束）：必须绕过“正在连”的守卫
                 }
                 if (lastParams.request && stage === 'failed' && message === '密码错误') message = '对方没有开启“无密码请求控制”，请向对方要设备码和密码';
+                // 账号密钥（我的设备免密）被拒：用户根本没输过密码，不能说“密码错误”
+                if (options.accountAuth && !lastParams.typed && stage === 'failed' && message === '密码错误') message = '对方没有允许免密连接（可能关闭了“我的设备免密连接”、不在允许的时段或需要动态码），请输入对方的密码';
                 if (lastParams.request && stage === 'consent') message = '已发送控制请求，等待对方点“允许”…';
                 setStage(stage, message);
             },
@@ -1439,9 +1446,9 @@ export function useRemoteSession(options = {}) {
         if (!lastParams) return;
         if (!override?.force && ['finding', 'connecting', 'verifying', 'consent', 'totp'].includes(state.stage)) return; // 正在连（含等对方确认）：不要再叠一个，也不要让对方重复弹窗
         const typed = typeof override?.password === 'string' ? override.password.trim() : '';
-        if (typed) lastParams = { ...lastParams, password: typed.slice(0, 128), request: false, scan: false };
+        if (typed) lastParams = { ...lastParams, password: typed.slice(0, 128), request: false, scan: false, typed: true }; // typed：失败卡片上手动输入的密码
         // 扫码口令验证通过即作废（对方确认超时、拒绝、出画面前断线也一样）：再用它重连只会“密码错误”并计入锁定
-        if (lastParams.scan) {
+        if (lastParams.scan && !override?.unsent) {
             teardown();
             stream.value = null;
             return setStage('failed', '扫码口令只能用一次，请在对方电脑上重新扫码');

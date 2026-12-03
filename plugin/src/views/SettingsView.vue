@@ -636,7 +636,7 @@ const hoursText = computed(() => {
                 </div>
                 <div class="group">
                     <div class="title">{{ tr('临时密码') }}</div>
-                    <label class="row toggle"><input v-model="settings.tempPasswordOn" type="checkbox" /> <span class="tl">{{ tr('允许用临时密码连接') }}<small>{{ tr('关闭后只能用固定密码、我的设备免密、扫码或邀请链接') }}</small></span></label>
+                    <label class="row toggle"><input v-model="settings.tempPasswordOn" type="checkbox" /> <span class="tl">{{ tr('允许用临时密码连接') }}<small>{{ tr('关闭后只能用固定密码、我的设备免密或扫码连接') }}</small></span></label>
                     <template v-if="settings.tempPasswordOn">
                     <div class="sub-label">{{ tr('什么时候换新密码') }}</div>
                     <div class="seg">
@@ -899,7 +899,7 @@ const hoursText = computed(() => {
                 <div class="group adv">
                     <div class="title">{{ tr('自备中继服务器（高级）') }}</div>
                     <div class="turn-grid">
-                        <input v-model="turnDraft.url" class="input mono" :placeholder="tr('turn:主机:3478')" :title="tr('例如 turn:turn.example.com:3478')" />
+                        <input v-model="turnDraft.url" class="input" :placeholder="tr('turn:主机:3478')" :title="tr('例如 turn:turn.example.com:3478')" />
                         <input v-model="turnDraft.user" class="input" :placeholder="tr('用户名')" autocomplete="off" />
                         <PasswordInput v-model="turnDraft.credential" class="input" :placeholder="tr('密码')" autocomplete="new-password" />
                         <button class="btn primary" @click="saveTurn">{{ tr('保存') }}</button>
@@ -925,12 +925,12 @@ const hoursText = computed(() => {
                     <ol class="guide">
                         <li>{{ tr('uTools 设置 → 通用 → 勾选“开机启动”。') }}</li>
                         <li>{{ tr('在 uTools 中右键本插件（或插件右上角菜单）→ 选择“隐藏后不退出”（部分版本叫“后台运行”），并勾选“跟随主程序同时启动”，这样电脑重启后无需手动打开插件。') }}</li>
-                        <li>{{ tr('在本页“被控与安全”中开启无人值守固定密码，或开启“我的设备免密连接”。') }}</li>
+                        <li>{{ tr('在“被控与安全”页开启无人值守固定密码，或开启“我的设备免密连接”。') }}</li>
                     </ol>
                 </div>
                 <div class="group">
                     <div class="title">{{ tr('我的设备列表') }}</div>
-                    <p class="hint">{{ tr('同一 uTools 账号的电脑会自动互相列出；远程时在“更多 → 对方电脑 → 加入我的设备”也能手动添加（要对方在他的电脑上点“同意”，不需要 uTools 会员）。加入后可互相看到在线状态，且不受“只允许信任设备”“不允许他人连接”限制；连接仍需密码，除非对方开启了“我的设备免密连接”。') }}</p>
+                    <p class="hint">{{ tr('同一 uTools 账号的电脑会自动互相列出；远程时在“更多 → 对方电脑 → 加入我的设备”也能手动添加（要对方在他的电脑上点“同意”，不需要 uTools 会员）。加入后可互相看到在线状态，且不受“只允许信任设备”“允许他人远程协助”关闭限制；连接仍需密码，除非对方开启了“我的设备免密连接”。') }}</p>
                     <div class="row" style="margin-top: 8px">
                         <span class="grow hint">{{ tr('当前列出') }} {{ myDevices.list.length }} {{ tr('台其他电脑') }}</span>
                         <button class="btn soft warn-text sm" :class="{ armed: resetArmed }" @click="resetMine">{{ resetArmed ? tr('再点一次确认') : tr('把本机从所有设备列表移除') }}</button>
@@ -984,7 +984,7 @@ const hoursText = computed(() => {
                 <div class="group">
                     <div class="title">{{ tr('关于') }}</div>
                     <div class="row"><span class="grow">{{ tr('当前版本') }}</span><b class="mono">uRemote {{ services?.version || '—' }}</b></div>
-                    <p class="hint">{{ tr('被控提示条、确认窗口等由被控那台电脑上的插件显示：两台电脑都更新到新版，新功能和修复才会完全生效。远程时在“更多 → 电脑信息”可看到对方的版本。') }}</p>
+                    <p class="hint">{{ tr('被控提示条、确认窗口等由被控那台电脑上的插件显示：两台电脑都更新到新版，新功能和修复才会完全生效。远程时在“更多 → 对方电脑 → 电脑信息”可看到对方的版本。') }}</p>
                 </div>
                 <button v-if="advCount" class="adv-toggle" @click="toggleAdv"><Icon :name="showAdv ? 'chevron-down' : 'chevron-right'" size="14" />{{ showAdv ? tr('收起高级设置') : tr('显示高级设置（{n} 项）', { n: advCount }) }}</button>
             </section>

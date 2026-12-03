@@ -457,7 +457,7 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
     });
     signal.on('ice', (m) => m.candidate && pc.addIceCandidate(m.candidate).catch(() => {}));
     // 远程建立后以数据通道与连接状态为准：信令断开（对方网络抖动、信令服务重启）时服务端发来的 reject / bye 不结束远程
-    signal.on('reject', (m) => !ready && end(m.reason === 'denied' ? '对方拒绝了你的连接请求' : '对方无法接受连接', 'failed', String(m.reason || '')));
+    signal.on('reject', (m) => !ready && end(m.reason === 'denied' ? '对方的设置不接受你的连接（可能未开启远程协助、只允许信任的设备，或你被拒绝过）' : '对方无法接受连接', 'failed', String(m.reason || '')));
     signal.on('bye', (m) => (!ready || m?.final === true) && end('对方已结束远程'));
     signal.on('relay-quota', (m) => onControl?.(m)); // 信令服务告知：对方电脑本月中继额度已用完
     signal.on('close', () => {
@@ -623,7 +623,7 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
             }
         } else if (message.type === 'auth-result') {
             if (!message.ok) {
-                if (message.reason === 'no-password') return end('对方没有开启可用的连接方式（可能关闭了临时密码），请让对方发扫码或邀请链接', 'failed');
+                if (message.reason === 'no-password') return end('对方关闭了临时密码，请向对方要固定密码，或让对方打开“扫码连接”给你扫', 'failed');
                 const wait = message.retryAfterMs ? `，请 ${Math.ceil(message.retryAfterMs / 60000)} 分钟后再试` : '';
                 return end(message.locked ? `密码错误次数过多，对方已暂时锁定${wait}` : '密码错误', 'failed');
             }
@@ -677,7 +677,7 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
         const offer = await pc.createOffer();
         await pc.setLocalDescription({ type: 'offer', sdp: withOpusDtx(offer.sdp) });
         signal.send({ type: 'offer', sdp: pc.localDescription.sdp, client: globalThis.matchMedia?.('(pointer: coarse)').matches ? 'mobile' : 'desktop' }); // 告诉对方本端是手机还是电脑：电脑解码能力强，对方可优先用硬件编码的 VP9 / AV1
-    })().catch(() => end('无法创建连接', 'failed'));
+    })().catch((error) => end(`无法创建连接（${String(error?.name || error?.message || '未知错误').slice(0, 60)}）`, 'failed', fast ? 'create-fast' : 'create')); // 带上原因；用了低延迟显示时上层会关掉它重试
 
     return {
         pc,

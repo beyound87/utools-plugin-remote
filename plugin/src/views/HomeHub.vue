@@ -8,7 +8,7 @@ import { ref, computed, watch, nextTick } from 'vue';
 import Icon from '@uremote/shared/ui/Icon.vue';
 import PasswordInput from '@uremote/shared/ui/PasswordInput.vue';
 import { useHome, showToast, prewarmSession } from '@/useHome';
-import { book, savedPassword, upsertItem, removeItem } from '@/stores/addressbook';
+import { book, savedPassword, upsertItem, removeItem, forgetPassword } from '@/stores/addressbook';
 import { renameRecent, setRecentNote, removeRecent } from '@/stores/recent';
 import { accountKey } from '@/stores/mydevices';
 import { thumbs, removeThumb } from '@/stores/thumbs';
@@ -175,7 +175,10 @@ const nameOf = (d) => d?.name || h.formatDeviceCode(d?.code);
 const isFav = computed(() => current.value && book.items.some((b) => b.code === current.value.code));
 // 免密：我的设备已开启且本机有账号密钥，或地址簿里记住了密码
 const mineKeyless = (d) => d.kind === 'mine' && d.trust && Boolean(accountKey());
-const passwordless = computed(() => current.value && (mineKeyless(current.value) || Boolean(savedPassword(current.value.code))));
+const passwordless = computed(() => (book.pwRev, current.value && (mineKeyless(current.value) || Boolean(savedPassword(current.value.code))))); // pwRev：忘掉密码后重新判断
+/** 上次远程时对方没给的权限：对应按钮置灰并说明（不用点进去才知道） */
+const lastPerms = computed(() => (current.value ? recentOf(current.value.code)?.perms || {} : {}));
+const permOff = (key) => lastPerms.value[key] === false;
 function statusOf(d) {
     if (!d.online) return tr(d.kind === 'mine' || d.kind === 'book' || d.kind === 'recent' ? '离线' : '未知');
     return tr(d.lan ? '同一局域网' : '在线');
@@ -187,6 +190,11 @@ function osMark(os) {
 }
 
 // ---------- 操作 ----------
+function forgetSaved() {
+    if (!current.value) return;
+    forgetPassword(current.value.code);
+    showToast(tr('已忘记这台电脑的密码'));
+}
 function enter(panel = '', watch = false) {
     const d = current.value;
     if (!d) return;
@@ -395,13 +403,13 @@ function statsText(s) {
                     <button :disabled="current.kind === 'mine' && !current.online" :title="tr('只看对方屏幕，鼠标键盘不会误操作；随时可切换为控制')" @click="enter('', true)">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2" /><path d="M10 9l4 2-4 2z" /><path d="M8 21h8" /></svg>{{ tr('观看模式') }}
                     </button>
-                    <button :disabled="current.kind === 'mine' && !current.online" @click="enter('fm')">
+                    <button :disabled="(current.kind === 'mine' && !current.online) || permOff('files')" :title="permOff('files') ? tr('上次连接时对方没有允许传输文件') : ''" @click="enter('fm')">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M9 13h6M13 11l2 2-2 2" /></svg>{{ tr('文件传输') }}
                     </button>
-                    <button :disabled="current.kind === 'mine' && !current.online" @click="enter('shell')">
+                    <button :disabled="(current.kind === 'mine' && !current.online) || permOff('shell')" :title="permOff('shell') ? tr('上次连接时对方没有允许命令行（对方可在确认窗口或设置里勾选）') : ''" @click="enter('shell')">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg>{{ tr('终端') }}
                     </button>
-                    <button :disabled="current.kind === 'mine' && !current.online" @click="enter('tunnel')">
+                    <button :disabled="(current.kind === 'mine' && !current.online) || permOff('tunnel')" :title="permOff('tunnel') ? tr('上次连接时对方没有允许端口映射') : ''" @click="enter('tunnel')">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="7" height="10" rx="2" /><rect x="15" y="7" width="7" height="10" rx="2" /><path d="M9 12h6" /></svg>{{ tr('端口映射') }}
                     </button>
                     <button v-if="current.kind === 'mine'" :disabled="!current.online" :title="tr('请这台电脑远程协助我')" @click="h.askHelp(current)">
@@ -418,7 +426,7 @@ function statsText(s) {
                     <div><span>{{ tr('设备码') }}</span><b class="mono">{{ h.formatDeviceCode(current.code) }}</b></div>
                     <div><span>{{ tr('来源') }}</span><b>{{ { mine: tr('我的设备（同一 uTools 账号）'), book: tr('地址簿收藏'), recent: tr('最近连接'), lan: tr('同一局域网自动发现') }[current.kind] }}</b></div>
                     <div v-if="current.kind === 'mine'"><span>{{ tr('免密连接') }}</span><b>{{ mineKeyless(current) ? tr('已开启，可直接进入') : savedPassword(current.code) ? tr('已记住密码，可直接进入') : current.trust ? tr('已开启，但这台电脑还没同步到账号密钥（需输入密码）') : tr('未开启（需输入密码）') }}</b></div>
-                    <div v-else-if="passwordless"><span>{{ tr('密码') }}</span><b>{{ tr('已在地址簿记住') }}</b></div>
+                    <div v-else-if="passwordless"><span>{{ tr('密码') }}</span><b>{{ tr('已记住，可直接进入') }} <button class="link-btn" @click="forgetSaved">{{ tr('忘记密码') }}</button></b></div>
                     <div v-if="current.lastAt || recentOf(current.code)?.lastAt"><span>{{ tr('上次连接') }}</span><b>{{ lastText(current.lastAt || recentOf(current.code)?.lastAt) }}</b></div>
                     <div v-if="current.note || recentOf(current.code)?.note"><span>{{ tr('备注') }}</span><b>{{ current.note || recentOf(current.code)?.note }}</b></div>
                     <div v-if="recentOf(current.code)?.stats?.count"><span>{{ tr('累计远程') }}</span><b>{{ statsText(recentOf(current.code).stats) }}</b></div>
@@ -430,6 +438,7 @@ function statsText(s) {
 </template>
 
 <style scoped>
+.link-btn { border: 0; background: none; padding: 0 0 0 6px; color: var(--accent); font-size: 12px; cursor: pointer; }
 .hub { height: 100%; display: flex; --extras-left: 232px; }
 .side { width: 232px; flex: none; display: flex; flex-direction: column; background: var(--surface); border-right: 1px solid var(--border); min-height: 0; }
 .brand { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; }

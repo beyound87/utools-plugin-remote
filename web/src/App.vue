@@ -83,14 +83,14 @@ onMounted(() => {
         code.value = formatDeviceCode(match[1]);
         step.value = 'password';
         hubPwd.value = true; // 设备中心风格：露出密码框（只设 step 时那里看不到，扫码后还得再点“下一步”）
-        if (key) password.value = scanKey = key[1];
+        if (key) scanKey.value = key[1]; // 一次性扫码口令：不填进密码框（和对方电脑上的临时密码不是一回事）
         history.replaceState(null, '', location.pathname);
         // 不自动连接：链接可能是别人发来、指向陌生电脑的。设备码已填好，看一眼再点“连接”（对方电脑仍需点允许）
-        if (key) error.value = t('已填好设备码 {code}，确认是你要连接的电脑后点“连接”', { code: code.value });
+        if (key) error.value = t('已填好设备码 {code}，确认是你要连接的电脑后点“连接”（已带上一次性扫码口令，无需输入密码）', { code: code.value });
     }
 });
 
-let scanKey = ''; // 扫码带来的一次性口令（重连时不能再用）
+const scanKey = ref(''); // 扫码带来的一次性口令（只能用一次；密码框里填了密码就用密码）
 const pad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'paste', '0', 'del'];
 /** 数字键盘上的“粘贴”：读取剪贴板里对方发来的设备码（整段邀请也能识别） */
 async function pastePad() {
@@ -130,7 +130,7 @@ function connect(target = code.value) {
     const deviceCode = normalizeDeviceCode(target);
     if (!deviceCode) return (error.value = t('设备码应为 9 位数字'));
     // 已在输入密码这一步仍不填：向对方请求控制（对方需开启该功能并点允许）
-    if (!password.value.trim() && applied.value.style === 'focus' && step.value !== 'password') {
+    if (!password.value.trim() && !scanKey.value && applied.value.style === 'focus' && step.value !== 'password') {
         step.value = 'password';
         return (error.value = t('请输入对方的密码；不填则向对方请求控制'));
     }
@@ -166,7 +166,7 @@ function connect(target = code.value) {
     });
     remote.value = session;
     view.value = 'session';
-    webIdentity().then((identity) => session.connect({ signalUrl: signalUrl(), code: deviceCode, password: password.value, scan: Boolean(scanKey) && password.value === scanKey, identity, name: webDeviceName(), prefs: { preset: store.ctlPreset, audio: store.ctlAudio } }));
+    webIdentity().then((identity) => session.connect({ signalUrl: signalUrl(), code: deviceCode, password: password.value.trim() || scanKey.value, scan: Boolean(scanKey.value) && !password.value.trim(), identity, name: webDeviceName(), prefs: { preset: store.ctlPreset, audio: store.ctlAudio } }));
     lastCode.value = deviceCode;
     const name = store.recent.find((item) => item.code === deviceCode)?.name || '';
     const entered = password.value;
@@ -396,7 +396,7 @@ function fullscreen() {
                     <input v-model="code" class="input code-input" inputmode="numeric" maxlength="11" :placeholder="t('输入对方设备码')" @paste="onPaste" @keydown.enter="hubGo" />
                     <button class="btn primary hub-go" @click="hubGo">{{ hubPwd ? t('连接') : t('下一步') }}</button>
                 </div>
-                <PasswordInput v-if="hubPwd" ref="hubPwdInput" v-model="password" class="input" :placeholder="t('对方的密码（不填则请求对方允许）')" @keydown.enter="connect()" @paste="onPaste" />
+                <PasswordInput v-if="hubPwd" ref="hubPwdInput" v-model="password" class="input" :placeholder="scanKey ? t('已带上一次性扫码口令，无需输入密码') : t('对方的密码（不填则请求对方允许）')" @keydown.enter="connect()" @paste="onPaste" />
             </section>
             <div v-if="error" class="error">{{ error }}</div>
             <template v-if="store.recent.length">
@@ -446,7 +446,7 @@ function fullscreen() {
             </template>
             <template v-else>
                 <div class="hint">{{ t('设备码') }} {{ code }} <button class="link" @click="step = 'code'">{{ t('修改') }}</button></div>
-                <PasswordInput ref="pwdInput" v-model="password" class="input lg-input" :placeholder="t('对方的密码（不填则请求对方允许）')" autofocus @keydown.enter="connect()" />
+                <PasswordInput ref="pwdInput" v-model="password" class="input lg-input" :placeholder="scanKey ? t('已带上一次性扫码口令，无需输入密码') : t('对方的密码（不填则请求对方允许）')" autofocus @keydown.enter="connect()" />
                 <button class="btn primary lg block" @click="connect()">{{ t('连接') }}</button>
             </template>
         </section>
@@ -456,7 +456,7 @@ function fullscreen() {
             <div class="label">{{ t('对方设备码') }}</div>
             <input v-model="code" class="input code-input" inputmode="numeric" maxlength="11" :placeholder="t('9 位数字')" @paste="onPaste" />
             <div class="label" style="margin-top: 12px">{{ t('密码') }}</div>
-            <PasswordInput v-model="password" class="input" :placeholder="t('对方的密码（不填则请求对方允许）')" @keydown.enter="connect()" @paste="onPaste" />
+            <PasswordInput v-model="password" class="input" :placeholder="scanKey ? t('已带上一次性扫码口令，无需输入密码') : t('对方的密码（不填则请求对方允许）')" @keydown.enter="connect()" @paste="onPaste" />
             <button class="btn primary lg block" style="margin-top: 14px" @click="connect()">{{ t('连接') }}</button>
         </section>
 

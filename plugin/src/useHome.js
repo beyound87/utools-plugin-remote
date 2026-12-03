@@ -6,7 +6,7 @@ import { settings, signalUrl, receiveDir, displayName, customIceServers } from '
 import { setMcpHost, applyMcp, onMcpResult, onMcpWindowClosed } from '@/engine/mcp';
 import { device, rotateTempPassword, getIdentity, codeSalt, createSwitchToken, revokeSwitchToken, createScanToken, revokeScanToken, scanUsed } from '@/stores/device';
 import { controlled, endAll, sendFilesToController, sendFolderToController, cancelTransfer, holdTransfer, clearTransfers, startBroadcast, stopBroadcast, restartControlled } from '@/engine/controlled';
-import { recent, touchRecent, setRecentNote, addRecentStats } from '@/stores/recent';
+import { recent, touchRecent, setRecentNote, addRecentStats, setRecentPerms } from '@/stores/recent';
 import { lan } from '@/stores/lan';
 import { entitlement } from '@/stores/entitlement';
 import { limitsFor, FEATURE_NAMES, tierHas } from '@uremote/shared/entitlement';
@@ -14,7 +14,7 @@ import { viewPrefs } from '@uremote/shared/ui/viewPrefs.js';
 import { myDevices, accountKey, requestHelp, dismissHelp, refreshMyDevices, wakeDevice, groupKeyNow } from '@/stores/mydevices';
 import { formatDeviceCode, normalizeDeviceCode, parseCredentials } from '@uremote/shared/identity';
 import { saveThumb } from '@/stores/thumbs';
-import { rememberPassword } from '@/stores/addressbook';
+import { rememberPassword, forgetPassword, savedPassword } from '@/stores/addressbook';
 
 export const toast = reactive({ text: '', type: 'info', timer: null });
 export function showToast(text, type = 'info') {
@@ -213,7 +213,7 @@ export function useHome() {
 
     function copyInvite() {
         // 邀请链接只带设备码；密码请另行告诉对方（链接可能被转发）
-        copyText(`用 uRemote 连接我的电脑：${inviteLink.value}\n设备码：${codeText.value}\n临时密码：${device.tempPassword}`);
+        copyText(`用 uRemote 连接我的电脑：${inviteLink.value}\n设备码：${codeText.value}` + (settings.tempPasswordOn === false ? '\n密码：请向我要固定密码' : `\n临时密码：${device.tempPassword}`));
         showToast('已复制邀请信息，发给对方即可');
     }
 
@@ -366,6 +366,8 @@ export function useHome() {
                     receiveDir: receiveDir(),
                     fileConflict: settings.fileConflict,
                     savePasswords: settings.savePasswords,
+                    usedSaved: Boolean(target) && password === savedPassword(target) && Boolean(password), // 用的是记住的密码（被拒时要忘掉）
+                    accountAuth: Boolean(accountKey()) && password === accountKey(), // 用账号密钥免密连接（失败时提示原因，而不是“密码错误”）
                     lockOnEnd: settings.ctlLockOnEnd,
                     keepAwake: settings.ctlKeepAwake,
                     tier: entitlement.value.tier,
@@ -411,6 +413,10 @@ export function useHome() {
                         if (typeof message.data === 'string' && sessions.list.some((s) => s.id === message.data)) svc.windows.focus(message.data);
                     } else if (message.type === 'mcp-result') {
                         onMcpResult(message.data);
+                    } else if (message.type === 'forget-password') {
+                        if (target) forgetPassword(target); // 记住的密码被对方拒绝（对方改了密码）：忘掉，下次让用户重新输入
+                    } else if (message.type === 'perms') {
+                        if (target && message.data && typeof message.data === 'object') setRecentPerms(target, message.data);
                     } else if (message.type === 'summary') {
                         if (target && message.data && typeof message.data === 'object') addRecentStats(target, message.data);
                     } else if (message.type === 'thumb') {

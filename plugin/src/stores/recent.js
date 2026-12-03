@@ -24,7 +24,8 @@ function load() {
               name: typeof item.name === 'string' ? item.name.slice(0, 40) : '',
               lastAt: Number(item.lastAt) || 0,
               note: typeof item.note === 'string' ? item.note.slice(0, 200) : '',
-              stats: cleanStats(item.stats)
+              stats: cleanStats(item.stats),
+              perms: item.perms && typeof item.perms === 'object' ? item.perms : undefined
           }))
         : [];
 }
@@ -41,6 +42,17 @@ export function touchRecent(code, name) {
     const existing = index >= 0 ? recent.list.splice(index, 1)[0] : { code, name: '' };
     recent.list.unshift({ ...existing, name: name || existing.name, lastAt: Date.now() });
     if (recent.list.length > MAX) recent.list.length = MAX;
+    save();
+}
+
+/** 记下这台电脑上次远程时对方给的权限（首页据此把对方没开的功能置灰，不用点进去才知道） */
+export function setRecentPerms(code, perms) {
+    const item = recent.list.find((entry) => entry.code === code);
+    if (!item || !perms || typeof perms !== 'object') return;
+    const keep = {};
+    for (const k of ['input', 'files', 'browse', 'shell', 'tunnel']) if (typeof perms[k] === 'boolean') keep[k] = perms[k];
+    if (JSON.stringify(item.perms || {}) === JSON.stringify(keep)) return;
+    item.perms = keep;
     save();
 }
 

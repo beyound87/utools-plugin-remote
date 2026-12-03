@@ -209,7 +209,9 @@ onMounted(() => {
         lockOnEnd = init.lockOnEnd === true;
         keepAwake = init.keepAwake !== false;
         sessionOptions.tier = ['free', 'vip', 'svip'].includes(init.tier) ? init.tier : 'free';
-        sessionOptions.pair = init.pair && typeof init.pair.key === 'string' ? { key: init.pair.key, acct: String(init.pair.acct || '') } : null;
+        sessionOptions.pair = init.pair && typeof init.pair.key === 'string' ? { key: init.pair.key, acct: String(init.pair.acct || ''), auto: init.pair.auto === true } : null; // auto 不能丢：同账号自动互加靠它
+        sessionOptions.accountAuth = init.accountAuth === true;
+        usedSaved = init.usedSaved === true;
         if (init.viewPrefs && typeof init.viewPrefs === 'object') applyViewPrefs(init.viewPrefs);
         extraIceServers = Array.isArray(init.extraIceServers) ? init.extraIceServers.filter((s) => s && /^turns?:/.test(s.urls)).slice(0, 2) : [];
         clipboardSync.value = init.clipboardSync !== false;
@@ -239,6 +241,22 @@ onMounted(() => {
 // 用固定密码连上：主窗口按设置记住密码（临时密码每次会变，不记）
 let initPassword = '';
 let savePasswords = false;
+let usedSaved = false; // 本次用的是记住的密码
+// 记住的密码被拒（对方改了密码）：让主窗口忘掉它，下次显示密码框
+watch(
+    () => [remote.state.stage, remote.state.message],
+    ([stage, message]) => {
+        if (stage === 'failed' && message === '密码错误' && usedSaved && !remote.lastPassword?.()) {
+            usedSaved = false;
+            child?.send('forget-password');
+        }
+    }
+);
+// 记下对方这次给的权限：首页据此把没开的功能置灰
+watch(
+    () => remote.state.perms,
+    (perms) => perms && remote.state.mode === 'full' && child?.send('perms', { ...perms })
+);
 watch(
     () => remote.state.authKind,
     (kind) => {

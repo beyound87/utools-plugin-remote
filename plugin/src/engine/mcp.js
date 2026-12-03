@@ -244,12 +244,12 @@ async function callTool(name, args) {
             const s = needSession(code);
             const keys = Array.isArray(args.keys) ? args.keys.slice(0, 5).map(keyCode) : [];
             if (!keys.length) throw new Error('请给出按键');
-            if (!mcp.commands && launcherCombo(keys)) throw new Error('本机没有允许 AI 执行命令，不能按可打开“运行”框、开始菜单或搜索的系统快捷键（Win、Win+R、⌘+空格等）：请在 uRemote 设置 → 控制别人 → AI 操作里开启');
+            if (!mcp.commands && launcherCombo(keys)) throw new Error('本机没有允许 AI 执行命令，不能按可打开“运行”框、开始菜单或搜索的系统快捷键（Win、Win+R、⌘+空格等）：请在 uRemote 设置 → 控制别人 → “AI 操作我的设备（MCP）”里打开“开放命令行通道”');
             await callWindow(s.id, 'input', { events: [...keys.map((k) => ['kd', k]), ...[...keys].reverse().map((k) => ['ku', k])] });
             return '已按下';
         }
         case 'run_command': {
-            if (!mcp.commands) throw new Error('本机没有允许 AI 执行命令：请在 uRemote 设置 → 控制别人 → AI 操作里开启');
+            if (!mcp.commands) throw new Error('本机没有允许 AI 执行命令：请在 uRemote 设置 → 控制别人 → “AI 操作我的设备（MCP）”里打开“开放命令行通道”');
             const s = needSession(code);
             const command = String(args.command || '').trim();
             if (!command || command.length > 2000) throw new Error('命令为空或太长');

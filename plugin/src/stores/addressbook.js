@@ -61,6 +61,12 @@ export function rememberPassword(code, password) {
     if (normalizeDeviceCode(code) && password) setPassword(normalizeDeviceCode(code), password);
 }
 
+/** 忘记记住的密码（对方改了密码、用户手动忘记） */
+export function forgetPassword(code) {
+    if (normalizeDeviceCode(code)) setPassword(normalizeDeviceCode(code), '');
+    book.pwRev = (book.pwRev || 0) + 1; // 让界面重新判断“已记住密码”
+}
+
 function setPassword(code, password) {
     if (!ut?.dbCryptoStorage) return;
     try {

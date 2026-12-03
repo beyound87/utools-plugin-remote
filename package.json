@@ -1,6 +1,6 @@
 {
     "name": "uremote",
-    "version": "0.5.27",
+    "version": "0.5.28",
     "description": "uRemote 远程控制：uTools 轻量远程控制插件，附 PWA 网页控制端与 Cloudflare 信令服务",
     "private": true,
     "type": "module",
