@@ -1162,7 +1162,7 @@ export function useRemoteSession(options = {}) {
         if (lan && !options.lanConnect) return setStage('failed', '当前环境不支持局域网直连');
         // 不填密码：向对方发出“请求控制”，由对方点允许（对方需开启该功能）
         const request = !String(password || '').trim();
-        lastParams = { signalUrl, code: deviceCode, password: request ? REQUEST_PASSWORD : password, identity, name, prefs, request, lan, codecAuto: Boolean(params.codecAuto), scan: Boolean(params.scan), noFast: Boolean(params.noFast), typed: Boolean(params.typed) }; // noFast / typed 重连时必须保留（否则“关掉低延迟显示再试”会无限循环）
+        lastParams = { signalUrl, code: deviceCode, password: request ? REQUEST_PASSWORD : password, identity, name, prefs, request, lan, codecAuto: Boolean(params.codecAuto), scan: Boolean(params.scan), noFast: Boolean(params.noFast), typed: Boolean(params.typed), noOwnRelay: Boolean(params.noOwnRelay) }; // noFast / typed 重连时必须保留（否则“关掉低延迟显示再试”会无限循环）
         userClosed = false;
         if (!wasLive) {
             routesSeen.clear();
@@ -1235,6 +1235,12 @@ export function useRemoteSession(options = {}) {
             fastRender: viewPrefs.fastRender !== false && !lastParams.noFast && finePointer(), // 低延迟显示：只在电脑上用（手机浏览器支持不一，手机保持原来验证过的连接方式）；建连失败过则本次不用
             onStatus: ({ stage, message, reason }) => {
                 // 低延迟显示在这个浏览器上建不起连接（部分手机浏览器 / 内置浏览器支持不全）：关掉它自动重试一次
+                if (stage === 'failed' && reason === 'ice-own' && !lastParams.noOwnRelay && !userClosed) {
+                    // 直连不通、自备中继也没连上（服务器没开、端口没放行）：改用内置中继再试一次，真的过不去才失败
+                    lastParams.noOwnRelay = true;
+                    notice('自备中继连不上，已改用内置中继重试', 4000);
+                    return setTimeout(() => !userClosed && reconnect({ force: true, unsent: true }), 200);
+                }
                 if (stage === 'failed' && reason === 'create-fast' && !lastParams.noFast) {
                     lastParams.noFast = true;
                     return setTimeout(() => !userClosed && reconnect({ force: true, unsent: true }), 200); // unsent：连接请求还没发出去（扫码口令也没用掉），可以重试
@@ -1260,7 +1266,7 @@ export function useRemoteSession(options = {}) {
             codec: lastParams.codecAuto ? 'auto' : viewPrefs.codec,
             relayTcp: (state.relayTcpForced = prefs?.relayTcp === true) || viewPrefs.relayTcp, // 远程窗口里的选项或插件设置
             onLocalCandidate: options.upnp ? mapCandidate : undefined,
-            extraIceServers: options.extraIceServers?.() || [],
+            extraIceServers: lastParams.noOwnRelay ? [] : options.extraIceServers?.() || [], // 自备中继连不上过：本次改用内置中继
             onControl: (message) => {
                 if (hub?.handleControl(message)) return;
                 if (message.type === 'peers') {

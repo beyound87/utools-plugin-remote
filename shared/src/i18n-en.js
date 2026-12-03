@@ -1863,5 +1863,13 @@ export default {
     '对方版本较旧，不支持原地暂停（请对方更新 uRemote）': "The other side's version is too old to pause in place (ask them to update uRemote)",
     '「{name}」太大，远程打印文本最大 2 MB（请先另存为 PDF）': '"{name}" is too large; remote print of text files is limited to 2 MB (save it as PDF first)',
     '左键': 'Left',
-    '右键': 'Right'
+    '右键': 'Right',
+    '填了自备中继后，直连不通时只走你自己的服务器，不再用内置中继（内置中继在海外，国内慢、按流量计费）。直连、局域网仍然优先。建议两台电脑都填上。密码保存在 uTools 加密存储中。': 'With your own relay set, connections that can\'t go direct use only your server instead of the built-in relay (which is overseas: slow from China and billed by traffic). Direct and LAN connections still come first. Set it on both computers. The password is kept in uTools encrypted storage.',
+    '在自己的云服务器上部署（约 1 分钟）': 'Deploy on your own cloud server (about 1 minute)',
+    '需要一台有公网 IP 的服务器（国内云服务器最快，1 核 1G 即可），已装 Docker。在云服务器安全组里放行 UDP 和 TCP 3478、UDP 49160-49260。': 'You need a server with a public IP (a cloud server near you is fastest; 1 vCPU / 1 GB is enough) with Docker installed. Open UDP and TCP 3478 and UDP 49160-49260 in its security group.',
+    '服务器公网 IP 或域名': 'Server public IP or domain',
+    '在服务器上执行下面这条命令，然后点上面的“保存”：': 'Run this command on the server, then click "Save" above:',
+    '已复制部署命令': 'Deploy command copied',
+    '复制失败，请手动选中复制': 'Copy failed; please select and copy it manually',
+    '自备中继连不上，已改用内置中继重试': 'Couldn\'t reach your own relay; retrying with the built-in relay'
 };

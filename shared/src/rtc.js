@@ -235,6 +235,20 @@ export function relayOverTcp(iceServers) {
     });
 }
 
+/**
+ * 合并中继服务器：配置了自备中继（国内服务器上自建的 TURN）时，只用自备的，不再用内置的 Cloudflare 中继
+ * （内置中继从国内绕到海外、慢且按流量计费）；内置的 STUN 保留，直连、局域网照常优先
+ */
+export function withOwnRelay(builtIn, own) {
+    const mine = (own || []).filter((s) => [].concat(s?.urls || []).some((u) => /^turns?:/i.test(u)));
+    if (!mine.length) return [...(builtIn || []), ...(own || [])];
+    const stunOnly = (builtIn || [])
+        .map((s) => ({ ...s, urls: [].concat(s?.urls || []).filter((u) => /^stuns?:/i.test(u)) }))
+        .filter((s) => s.urls.length)
+        .map(({ username, credential, ...rest }) => rest);
+    return [...stunOnly, ...mine];
+}
+
 /** 中继丢包率超过此值（连续两个 5 秒窗口）时自动改走 TCP 中继 */
 export const RELAY_LOSS_LIMIT = 0.08;
 
@@ -274,7 +288,8 @@ function preferCodec(transceiver, codec) {
  * @param {object[]} [options.extraIceServers] 用户自备的中继服务器
  */
 export function startControllerSession({ signal, password, onStatus, onStream, onControl, onFileData, onVoice, onLocalCandidate, codec = 'auto', extraIceServers = [], relayTcp = false, netSignature = null, deviceCode = '', lanHost = '', fastRender = true }) {
-    const servers = [...signal.iceServers, ...extraIceServers];
+    const servers = withOwnRelay(signal.iceServers, extraIceServers);
+    const ownRelay = servers.some((s) => extraIceServers.includes(s) && [].concat(s.urls || []).some((u) => /^turns?:/i.test(u))); // 本次只用自备中继（没用内置中继）
     const fast = fastRender && fastRenderSupported(); // 低延迟显示（绕过内核视频缓冲），见 fastrender.js
     const pc = new RTCPeerConnection({ iceServers: relayTcp ? relayOverTcp(servers) : servers, ...(fast ? { encodedInsertableStreams: true } : {}) });
     const control = pc.createDataChannel('control', { ordered: true });
@@ -423,7 +438,7 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
     }
     async function giveUp() {
         const reason = ready ? '网络连接中断' : await explainIceFailure(pc, signal.relayLimited === true).catch(() => '双方之间无法建立线路');
-        end(ready ? `${reason}，请检查网络后重新连接` : reason, 'failed');
+        end(ready ? `${reason}，请检查网络后重新连接` : reason, 'failed', !ready && ownRelay ? 'ice-own' : undefined); // 只用自备中继也没连上：上层改用内置中继再试一次
     }
     pc.onconnectionstatechange = async () => {
         const st = pc.connectionState;

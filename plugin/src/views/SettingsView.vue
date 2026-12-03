@@ -155,6 +155,33 @@ async function setPasswordStyle(style) {
 }
 
 const turnDraft = ref({ url: settings.customTurnUrl, user: settings.customTurnUser, credential: turnCredential() });
+// 在自己的云服务器上一键部署中继（Docker 版 coturn）：生成随机密码、填好本页，复制命令到服务器上执行
+const turnGuide = ref(false);
+const turnHost = ref('');
+const turnCmd = computed(() => {
+    const host = turnHost.value.trim();
+    if (!/^[a-z0-9.-]{3,253}$/i.test(host)) return '';
+    const pass = turnDraft.value.credential;
+    return `docker run -d --name uremote-turn --restart=always --network=host coturn/coturn -n --listening-port=3478 --fingerprint --lt-cred-mech --user=uremote:${pass} --realm=uremote --external-ip=${host} --min-port=49160 --max-port=49260 --no-cli --no-tls --no-dtls`;
+});
+function startTurnGuide() {
+    turnGuide.value = !turnGuide.value;
+    if (!turnGuide.value) return;
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    if (!turnDraft.value.credential || !settings.customTurnUrl) turnDraft.value = { ...turnDraft.value, user: 'uremote', credential: [...bytes].map((b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('') };
+}
+watch(turnHost, (host) => {
+    const h = host.trim();
+    if (/^[a-z0-9.-]{3,253}$/i.test(h)) turnDraft.value = { ...turnDraft.value, url: `turn:${h}:3478`, user: 'uremote' };
+});
+async function copyTurnCmd() {
+    try {
+        await navigator.clipboard.writeText(turnCmd.value);
+        showToast('已复制部署命令');
+    } catch {
+        showToast('复制失败，请手动选中复制', 'error');
+    }
+}
 function saveTurn() {
     const { url, user, credential } = turnDraft.value;
     const value = url.trim();
@@ -904,7 +931,17 @@ const hoursText = computed(() => {
                         <PasswordInput v-model="turnDraft.credential" class="input" :placeholder="tr('密码')" autocomplete="new-password" />
                         <button class="btn primary" @click="saveTurn">{{ tr('保存') }}</button>
                     </div>
-                    <p class="hint">{{ tr('有自己的 TURN 服务器（如公司内网部署的 coturn）时填写。直连仍然优先，直连不通时才会用到；走自备中继不占本机中继额度。密码保存在 uTools 加密存储中。') }}</p>
+                    <p class="hint">{{ tr('填了自备中继后，直连不通时只走你自己的服务器，不再用内置中继（内置中继在海外，国内慢、按流量计费）。直连、局域网仍然优先。建议两台电脑都填上。密码保存在 uTools 加密存储中。') }}</p>
+                    <button class="btn sm" @click="startTurnGuide">{{ turnGuide ? tr('收起') : tr('在自己的云服务器上部署（约 1 分钟）') }}</button>
+                    <div v-if="turnGuide" class="turn-guide">
+                        <p class="hint">{{ tr('需要一台有公网 IP 的服务器（国内云服务器最快，1 核 1G 即可），已装 Docker。在云服务器安全组里放行 UDP 和 TCP 3478、UDP 49160-49260。') }}</p>
+                        <input v-model="turnHost" class="input" :placeholder="tr('服务器公网 IP 或域名')" />
+                        <template v-if="turnCmd">
+                            <p class="hint">{{ tr('在服务器上执行下面这条命令，然后点上面的“保存”：') }}</p>
+                            <pre class="turn-cmd">{{ turnCmd }}</pre>
+                            <button class="btn sm primary" @click="copyTurnCmd">{{ tr('复制命令') }}</button>
+                        </template>
+                    </div>
                 </div>
                 <div class="group">
                     <div class="title">{{ tr('局域网发现') }}</div>
@@ -1135,4 +1172,6 @@ p.hint { margin: 8px 0 0; font-size: 13px; line-height: 1.7; color: color-mix(in
 .day { width: 32px; height: 30px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-2); cursor: pointer; font-size: 13px; }
 .day.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .input.time { width: 110px; flex: none; }
+.turn-guide { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.turn-cmd { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); font-family: var(--mono); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; user-select: text; }
 </style>
