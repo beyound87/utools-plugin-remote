@@ -295,6 +295,11 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
             }
             touch.moved = true;
             if (!touch.dragging) clearTimeout(touch.timer);
+            if (touchMode() === 'direct' && !touch.dragging) {
+                // 直接点按：单指拖动 = 按住左键拖（拖滚动条、选文字、拖窗口，与远程桌面类应用一致）；滚动用双指
+                touch.dragging = true;
+                pushNow(['m', cursor[0], cursor[1]], ['d', 0]);
+            }
         }
         if (!touch.moved && !touch.dragging) return; // 还在“轻点”范围内：光标不动
         if (touchMode() === 'direct') {

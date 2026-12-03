@@ -223,6 +223,16 @@ const panel = ref(''); // '' | 'screens' | 'keys' | 'text' | 'files' | 'clipboar
 // 防窥未设置提示（参考 UU）：连上 Windows 电脑、完全控制、没开隐私屏也没设自动开启时显示；点“去设置”跳到设置项
 const privacyHintClosed = ref(false);
 const showPrivacyHint = computed(() => connected.value && state.value.platform === 'win32' && state.value.mode === 'full' && !viewOnly.value && state.value.perms?.input !== false && viewPrefs.privacyHint !== false && !viewPrefs.autoPrivacy && !state.value.privacy && !privacyHintClosed.value && !panel.value); // 打开面板时先收起，免得叠在一起
+// 提示条盖在画面上方：显示 10 秒后自动收起（本次连接不再出现），免得挡住对方屏幕顶部（手机上尤其明显）
+let privacyHintTimer = null;
+onMounted(() => {
+    // 放在挂载后再监听：showPrivacyHint 依赖的 connected 等在后面才定义（setup 期间立即求值会报错白屏）
+    watch(showPrivacyHint, (on) => {
+        clearTimeout(privacyHintTimer);
+        if (on) privacyHintTimer = setTimeout(() => (privacyHintClosed.value = true), 10000);
+    }, { immediate: true });
+});
+onBeforeUnmount(() => clearTimeout(privacyHintTimer));
 function goPrivacySetting() {
     panel.value = 'view';
     nextTick(() => {
@@ -1146,11 +1156,17 @@ function openResolution() {
 // ---------- 触控方式：触控板 → 直接点按 → 触屏（对方是 Windows 触摸屏电脑，会员） ----------
 const TOUCH_TEXT = { trackpad: '触控板', direct: '直接点按', touch: '触屏' };
 function nextTouchMode() {
-    if (touchMode.value === 'trackpad') touchMode.value = 'direct';
+    if (touchMode.value === 'trackpad') {
+        touchMode.value = 'direct';
+        props.remote.notify('直接点按：点哪里点哪里，单指拖动 = 按住左键拖（拖滚动条、选文字），双指滑动 = 滚动', 4000);
+    }
     else if (touchMode.value === 'direct' && state.value.platform === 'win32' && props.remote.can('touchInjection', false)) {
         touchMode.value = 'touch';
         props.remote.notify('触屏模式：手指操作原样发给对方的触摸屏（多指缩放、滑动），对方电脑需要有触摸屏', 4000);
-    } else touchMode.value = 'trackpad';
+    } else {
+        touchMode.value = 'trackpad';
+        props.remote.notify('触控板：单指移动光标，轻点 = 左键，双指轻点 = 右键，长按后拖动 = 按住左键拖，双指滑动 = 滚动', 4000);
+    }
 }
 
 // 断开：可设置为需要点两次（防止误点）

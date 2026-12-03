@@ -1,6 +1,6 @@
 {
     "name": "@uremote/plugin",
-    "version": "0.5.32",
+    "version": "0.5.33",
     "private": true,
     "description": "uRemote 远程控制 uTools 插件",
     "scripts": {
