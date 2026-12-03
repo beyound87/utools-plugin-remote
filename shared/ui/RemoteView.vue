@@ -3,7 +3,7 @@
 //   clean   顶部收起式横条（鼠标移到顶部出现）
 //   console 右侧竖排悬浮条 + 性能信息
 //   focus   可拖动悬浮球 + 菜单
-import { t as tr } from '../src/i18n.js';
+import { t as tr, locale } from '../src/i18n.js';
 import { ref, isRef, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { attachInput, contentRect, normalizePoint } from '../src/pointer.js';
 import { shortcutsFor } from '../src/keymap.js';
@@ -25,6 +25,7 @@ const props = defineProps({
     style: { type: String, default: 'clean' },
     title: { type: String, default: '' },
     touch: { type: Boolean, default: false }, // 触控设备（手机、平板）
+    askAi: { type: Function, default: null }, // 命令行 AI 助手（插件里经 uTools 自带 AI；网页端没有）
     autoClipboard: { type: Boolean, default: false }, // 窗口获得焦点时自动把本机剪贴板同步给对方（插件）
     canReveal: { type: Boolean, default: false }, // 收到的文件可“在文件夹中显示”（插件）
     canMini: { type: Boolean, default: false }, // 可缩成置顶小窗（插件独立窗口）
@@ -1851,6 +1852,44 @@ function toggleSticky(code) {
     sticky.value = next;
 }
 /** 发一个键（带上粘住的修饰键），发完修饰键自动松开 */
+// ---------- 命令行 AI 助手（uTools 自带 AI：只解释和建议，命令由用户自己看过后执行） ----------
+const aiBusy = ref(false);
+const aiAnswer = ref('');
+const aiError = ref('');
+const aiParts = computed(() => {
+    // 把回答拆成文字段和代码块（代码块可一键填入命令框）
+    const out = [];
+    const re = /```[\w-]*\n?([\s\S]*?)```/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(aiAnswer.value))) {
+        if (m.index > last) out.push({ code: false, text: aiAnswer.value.slice(last, m.index).trim() });
+        out.push({ code: true, text: m[1].trim() });
+        last = re.lastIndex;
+    }
+    if (last < aiAnswer.value.length) out.push({ code: false, text: aiAnswer.value.slice(last).trim() });
+    return out.filter((p) => p.text);
+});
+async function aiExplain() {
+    if (!props.askAi || aiBusy.value) return;
+    const output = String(state.value.shell.output || '').slice(-4000);
+    if (!output.trim()) return;
+    aiBusy.value = true;
+    aiError.value = '';
+    aiAnswer.value = '';
+    const os = state.value.platform === 'darwin' ? 'macOS' : state.value.platform === 'linux' ? 'Linux' : 'Windows';
+    const en = locale.value === 'en';
+    const system = en
+        ? `You are an IT support assistant. The user is remotely viewing a command line on another ${os} computer. Explain briefly what the output means (errors, causes) and suggest the next commands to run, each in its own code block. Never invent output. Be concise.`
+        : `你是电脑运维助手。用户正在远程查看另一台 ${os} 电脑的命令行。请用中文简要解释输出的含义（报错、原因），并给出下一步可以执行的命令，每条命令单独放在代码块里。不要编造输出，回答简洁。`;
+    try {
+        aiAnswer.value = (await props.askAi([{ role: 'system', content: system }, { role: 'user', content: (en ? 'Command line output:\n' : '命令行输出：\n') + output }])) || tr('AI 没有给出回答');
+    } catch (error) {
+        aiError.value = tr(error.message || 'AI 调用失败');
+    } finally {
+        aiBusy.value = false;
+    }
+}
 function sendKey(code) {
     if (!connected.value || viewOnly.value) return;
     input?.sendShortcut([...sticky.value, code]);
@@ -2430,6 +2469,16 @@ function dragBall(event) {
                     <input id="ur-shell" v-model="shellDraft" class="input mono grow" :disabled="!state.shell.id" :placeholder="tr('输入命令，回车执行（↑↓ 历史）')" autocomplete="off" spellcheck="false" @keydown.enter.prevent="sendShell" @keydown.up.prevent="shellHistory(-1)" @keydown.down.prevent="shellHistory(1)" @keydown.ctrl.exact.c="shellCtrlC" />
                     <button v-if="!state.shell.id && !state.shell.opening" class="btn primary sm" @click="remote.shellOpen()">{{ tr('打开') }}</button>
                 </div>
+                <div v-if="askAi" class="ai-box">
+                    <div class="row"><button class="btn soft sm" :disabled="aiBusy || !state.shell.output" @click="aiExplain"><Icon name="zap" size="13" /> {{ aiBusy ? tr('AI 正在分析…') : tr('AI 帮我看看') }}</button><span class="hint grow">{{ tr('把最近的输出交给 uTools AI 解释、给出下一步建议；不会自动执行任何命令') }}</span><button v-if="aiAnswer || aiError" class="btn ghost sm" @click="(aiAnswer = ''), (aiError = '')">×</button></div>
+                    <p v-if="aiError" class="hint err">{{ aiError }}</p>
+                    <div v-if="aiAnswer" class="ai-answer">
+                        <template v-for="(part, i) in aiParts" :key="i">
+                            <div v-if="part.code" class="ai-code"><pre>{{ part.text }}</pre><button class="btn soft sm" :disabled="!state.shell.id" :title="tr('填到命令输入框，看过再按回车执行')" @click="shellDraft = part.text.split('\n')[0]">{{ tr('填入') }}</button></div>
+                            <p v-else class="ai-text">{{ part.text }}</p>
+                        </template>
+                    </div>
+                </div>
                 <div class="hint pad" :title="tr('简易命令行，不支持 vim、top 等全屏程序；Ctrl+C 或“中断”停止正在运行的程序，个别命令中断不了时点“结束并重开”')">{{ tr('在对方电脑上执行，对方会收到提示 · 不支持 vim、top 等全屏程序 · Ctrl+C 中断') }}</div>
             </template>
             <template v-else-if="panel === 'tasks'">
@@ -2854,6 +2903,11 @@ button.route:hover { background: var(--surface-2); }
 .sh-tab-x:hover { opacity: 1; }
 .sh-tab-add { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: 2px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); cursor: pointer; }
 .sh-tab-add:hover { background: var(--surface-2); color: var(--text); }
+.ai-box { margin: 0 4px 6px; display: flex; flex-direction: column; gap: 6px; }
+.ai-answer { max-height: 32vh; overflow: auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 12.5px; line-height: 1.6; user-select: text; }
+.ai-text { margin: 4px 0; white-space: pre-wrap; }
+.ai-code { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0; }
+.ai-code pre { flex: 1; min-width: 0; margin: 0; padding: 6px 8px; border-radius: var(--radius-sm); background: #0b0f17; color: #d1d5db; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; }
 .shell-out { margin: 0 4px 6px; border-top-left-radius: 0; height: min(52vh, 420px); overflow: auto; padding: 8px 10px; background: #0b0f17; color: #d1d5db; border-radius: var(--radius-sm); font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; user-select: text; }
 .shell-in { padding: 0 4px; }
 .sm-input { width: 140px; height: 28px; font-size: 12px; }

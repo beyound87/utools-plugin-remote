@@ -413,6 +413,14 @@ export function useHome() {
                         if (typeof message.data === 'string' && sessions.list.some((s) => s.id === message.data)) svc.windows.focus(message.data);
                     } else if (message.type === 'mcp-result') {
                         onMcpResult(message.data);
+                    } else if (message.type === 'ai') {
+                        // 命令行 AI 助手：远程窗口发来对话，主窗口调用 uTools 自带 AI（uTools 7.0+），只回文字，不执行任何命令
+                        const req = message.data?.req;
+                        const msgs = Array.isArray(message.data?.messages) ? message.data.messages.filter((m) => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string').slice(-8).map((m) => ({ role: m.role, content: m.content.slice(0, 8000) })) : [];
+                        const ai = window.utools?.ai;
+                        if (typeof req !== 'string' || !msgs.length) return;
+                        if (typeof ai !== 'function') svc.windows.send(id, { type: 'ai-result', req, ok: false, error: '当前 uTools 版本不支持 AI（需要 7.0 以上）' });
+                        else Promise.resolve(ai({ messages: msgs })).then((r) => svc.windows.send(id, { type: 'ai-result', req, ok: true, text: String(r?.content || '').slice(0, 12000) })).catch((e) => svc.windows.send(id, { type: 'ai-result', req, ok: false, error: String(e?.message || e || 'AI 调用失败').slice(0, 200) }));
                     } else if (message.type === 'forget-password') {
                         if (target) forgetPassword(target); // 记住的密码被对方拒绝（对方改了密码）：忘掉，下次让用户重新输入
                     } else if (message.type === 'perms') {

@@ -1905,5 +1905,14 @@ export default {
     '拖动按键摆到顺手的位置，点 × 删除；布局会自动保存': 'Drag keys where you like, tap × to delete; the layout saves automatically',
     '空格': 'Space',
     '回车': 'Enter',
-    '退格': 'Backspace'
+    '退格': 'Backspace',
+    'AI 正在分析…': 'AI is analyzing…',
+    'AI 帮我看看': 'Ask AI',
+    '把最近的输出交给 uTools AI 解释、给出下一步建议；不会自动执行任何命令': 'Sends the recent output to uTools AI for an explanation and next steps; nothing is run automatically',
+    '填到命令输入框，看过再按回车执行': 'Put it in the command box; review it, then press Enter',
+    '填入': 'Use',
+    'AI 没有给出回答': 'AI gave no answer',
+    'AI 调用失败': 'AI request failed',
+    'AI 没有响应，请稍后再试': 'AI is not responding; try again later',
+    '当前 uTools 版本不支持 AI（需要 7.0 以上）': 'This uTools version has no AI (7.0 or later required)'
 };

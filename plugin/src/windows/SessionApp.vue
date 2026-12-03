@@ -8,6 +8,18 @@ import { useRemoteSession } from '@uremote/shared/ui/useRemoteSession.js';
 import { applyAppearance } from '@uremote/shared/theme';
 
 const child = window.child || null;
+// 命令行 AI 助手：经主窗口调用 uTools 自带 AI
+const aiWaiters = new Map();
+let aiSeq = 0;
+const askAi = child
+    ? (messages) =>
+          new Promise((resolve, reject) => {
+              const req = `ai${++aiSeq}`;
+              const timer = setTimeout(() => aiWaiters.delete(req) && reject(new Error('AI 没有响应，请稍后再试')), 90000);
+              aiWaiters.set(req, { resolve, reject, timer });
+              child.send('ai', { req, messages });
+          })
+    : null;
 let receiveDir = '';
 let fileConflict = 'rename'; // 同名文件处理（主窗口设置）
 const clipboardSync = ref(true);
@@ -234,6 +246,11 @@ onMounted(() => {
             switchWaiter = null;
             if (message.error || !message.token) w.reject(new Error(message.error || '暂时无法交换控制方向'));
             else w.resolve({ code: message.code, token: message.token });
+        } else if (message.type === 'ai-result' && aiWaiters.has(message.req)) {
+            const w = aiWaiters.get(message.req);
+            aiWaiters.delete(message.req);
+            clearTimeout(w.timer);
+            message.ok ? w.resolve(message.text || '') : w.reject(new Error(message.error || 'AI 调用失败'));
         } else if (message.type === 'sessions' && Array.isArray(message.list)) otherSessions.value = message.list.filter((s) => s && s.id !== message.self).slice(0, 20);
     });
 });
@@ -336,7 +353,7 @@ window.addEventListener('beforeunload', (event) => {
 </script>
 
 <template>
-    <RemoteView :remote="remote" :style="style" :title="title" :fit="fit" :show-stats="showStats" :auto-clipboard="clipboardSync" :start-panel="startPanel" :watch-only="watchOnly" :other-sessions="otherSessions" @switch="(id) => child?.send('switch-session', id)" @thumb="(img) => child?.send('thumb', img)" can-reveal :can-mini="canMini" @mini="setMini" @opacity="(v) => child?.send('opacity', v)" @close="close" @fullscreen="fullscreen" @reveal="reveal" />
+    <RemoteView :remote="remote" :ask-ai="askAi" :style="style" :title="title" :fit="fit" :show-stats="showStats" :auto-clipboard="clipboardSync" :start-panel="startPanel" :watch-only="watchOnly" :other-sessions="otherSessions" @switch="(id) => child?.send('switch-session', id)" @thumb="(img) => child?.send('thumb', img)" can-reveal :can-mini="canMini" @mini="setMini" @opacity="(v) => child?.send('opacity', v)" @close="close" @fullscreen="fullscreen" @reveal="reveal" />
     <div v-if="askClose" class="close-ask" @click.self="askClose = false">
         <div class="close-card">
             <b>{{ tr('结束远程并关闭窗口？') }}</b>
