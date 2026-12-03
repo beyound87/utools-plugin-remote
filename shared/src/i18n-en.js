@@ -1897,5 +1897,13 @@ export default {
     '正在看的人': 'Watching',
     '还没有人连进来': 'Nobody has connected yet',
     '发消息给帮你的人': 'Message your helper',
-    '我': 'Me'
+    '我': 'Me',
+    '游戏按键': 'Game keys',
+    '收起按键': 'Hide keys',
+    '添加按键': 'Add key',
+    '摆放按键': 'Arrange',
+    '拖动按键摆到顺手的位置，点 × 删除；布局会自动保存': 'Drag keys where you like, tap × to delete; the layout saves automatically',
+    '空格': 'Space',
+    '回车': 'Enter',
+    '退格': 'Backspace'
 };

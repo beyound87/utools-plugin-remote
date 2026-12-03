@@ -14,6 +14,7 @@ import { fastRenderSupported } from '../src/fastrender.js';
 import { viewPrefs, FPS_OPTIONS, CODEC_OPTIONS, TRACKPAD_SPEEDS, SPEEDS } from './viewPrefs.js';
 import { drawInk, LASER_MS, cleanInkText, INK_TEXT_MAX } from '../src/ink.js';
 import FileManager from './FileManager.vue';
+import KeyPad from './KeyPad.vue';
 import PasswordInput from './PasswordInput.vue';
 import ScreenCrop from './ScreenCrop.vue';
 import { cropStyle } from './screenCrop.js';
@@ -73,6 +74,7 @@ phoneQuery?.addEventListener?.('change', onPhoneChange);
 onBeforeUnmount(() => phoneQuery?.removeEventListener?.('change', onPhoneChange));
 // 手机上悬浮球菜单用底部抽屉（宫格大图标，单手好点）
 const sheetMode = computed(() => props.touch && phone.value);
+const keypadOn = ref(false); // 手机自定义按键层（游戏、常用键）
 // 手机竖屏：画面靠上，下方空出的黑边放悬浮球和滚轮条（底部面板弹出时也不挡画面，单手拇指也够得着）
 const portraitQuery = typeof matchMedia === 'function' ? matchMedia('(orientation: portrait)') : null;
 const portrait = ref(Boolean(portraitQuery?.matches));
@@ -88,6 +90,7 @@ const sheetItems = computed(() => {
     return [
         { key: 'kb', icon: 'keyboard', label: '键盘', disabled: viewOnly.value, run: close(openKeyboard) },
         { key: 'keys', icon: 'command', label: '组合键', disabled: viewOnly.value, run: close(() => togglePanel('keys')) },
+        { key: 'pad', icon: 'grid', label: keypadOn.value ? '收起按键' : '游戏按键', on: keypadOn.value, disabled: viewOnly.value, run: close(() => (keypadOn.value = !keypadOn.value)) },
         { key: 'text', icon: 'type', label: '发送文字', disabled: viewOnly.value, run: close(() => togglePanel('text')) },
         { key: 'file', icon: 'transfer', label: '传文件', badge: activeTransfers.value.length || '', run: close(openTransfer) },
         { key: 'clip', icon: 'clipboard', label: '剪贴板', disabled: viewOnly.value, run: close(() => togglePanel('clipboard')) },
@@ -2158,6 +2161,7 @@ function dragBall(event) {
         <div v-if="connected && portraitSheet && touchMode === 'trackpad' && !viewOnly && !menuOpen && !panel" class="mouse-keys">
             <button v-for="mb in [[0, '左键'], [2, '右键']]" :key="mb[0]" class="mk" :class="{ on: heldButtons.has(mb[0]) }" @pointerdown.prevent="mouseKey(mb[0], true, $event)" @pointerup="mouseKey(mb[0], false)" @pointercancel="mouseKey(mb[0], false)" @contextmenu.prevent>{{ tr(mb[1]) }}</button>
         </div>
+        <KeyPad v-if="touch && keypadOn && connected && !viewOnly" :remote="remote" :active="!panel && !menuOpen" @close="keypadOn = false" />
         <div v-if="connected && touch && viewPrefs.touchWheel && !viewOnly && !menuOpen" class="twheel" :class="{ active: wheelDrag }" :title="tr('上下拖动滚动页面')" @pointerdown.prevent="wheelStart" @pointermove.prevent="wheelMove" @pointerup="wheelEnd" @pointercancel="wheelEnd"><Icon name="chevron-up" size="14" /><i></i><Icon name="chevron-down" size="14" /></div>
         <!-- 风格 C：悬浮球 + 菜单 -->
         <template v-if="connected && uiStyle === 'focus'">
