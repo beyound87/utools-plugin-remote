@@ -310,7 +310,7 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
     if (fast) {
         for (const endpoint of [audioTransceiver.receiver, castTransceiver.sender, voiceTransceiver.sender, voiceTransceiver.receiver]) passThrough(endpoint);
         try {
-            fastView = attachFastRender(videoTransceiver.receiver);
+            fastView = attachFastRender(videoTransceiver.receiver, { onNeedKey: () => ready && !ended && send(control, { type: 'refresh' }) }); // 低延迟显示需要关键帧时向对方要
         } catch {
             passThrough(videoTransceiver.receiver);
             fastView = null;
@@ -436,7 +436,15 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
     function scheduleRecovery() {
         if (restartTimer || ended) return;
         // 信令已断开、无法重启线路：短暂断续让浏览器自己恢复，真正失败（failed）才结束
-        if (ready && !signalOpen) return pc.connectionState === 'failed' ? giveUp() : undefined;
+        // 信令已断开、无法重启线路：给浏览器 6 秒自己恢复（短暂断续），仍没恢复就结束，交给上层整体重连（以前要等到 failed，约 30 秒以上）
+        if (ready && !signalOpen) {
+            if (pc.connectionState === 'failed') return giveUp();
+            restartTimer = setTimeout(() => {
+                restartTimer = null;
+                if (!ended && pc.connectionState !== 'connected') giveUp();
+            }, 6000);
+            return;
+        }
         if (!ready || restarts >= 3) return giveUp();
         revertTcp(); // 只用 TCP 中继时线路断了：恢复原配置再找线路
         restarts += 1;

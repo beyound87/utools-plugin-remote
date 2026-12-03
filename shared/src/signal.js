@@ -41,8 +41,27 @@ export async function connectAsController(baseUrl, deviceCode, { timeoutMs = 100
         const listeners = new Map();
         let settled = false;
         const timer = setTimeout(() => fail(Object.assign(new Error('连接信令服务超时'), { reason: 'timeout' })), timeoutMs);
-        // 心跳：防止运营商 NAT / 代理掐断空闲的长连接（服务端自动应答，不唤醒服务）
-        const heartbeat = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send('{"type":"ping"}'), HEARTBEAT_MS);
+        // 心跳：防止运营商 NAT / 代理掐断空闲的长连接（服务端自动应答，不唤醒服务）；太久没收到任何消息说明连接已半死
+        let lastSeen = Date.now();
+        let closeNotified = false;
+        const notifyClose = () => {
+            if (closeNotified) return;
+            closeNotified = true;
+            listeners.get('close')?.();
+        };
+        const heartbeat = setInterval(() => {
+            if (settled && Date.now() - lastSeen > DEAD_AFTER_MS) {
+                clearInterval(heartbeat);
+                try {
+                    ws.close();
+                } catch {
+                    /* 已关闭 */
+                }
+                notifyClose(); // 半死的连接关闭事件可能很久才来：立即按已断开处理
+                return;
+            }
+            if (ws.readyState === WebSocket.OPEN) ws.send('{"type":"ping"}');
+        }, HEARTBEAT_MS);
         function fail(error) {
             if (settled) return;
             settled = true;
@@ -76,6 +95,7 @@ export async function connectAsController(baseUrl, deviceCode, { timeoutMs = 100
             }
         };
         ws.addEventListener('message', (event) => {
+            lastSeen = Date.now(); // 包括服务端对心跳的应答
             const message = parseMessage(event.data, SIGNAL_TYPES);
             if (!message) return;
             if (!settled) {
@@ -95,7 +115,7 @@ export async function connectAsController(baseUrl, deviceCode, { timeoutMs = 100
         ws.addEventListener('close', () => {
             clearInterval(heartbeat);
             if (!settled) fail(Object.assign(new Error('无法连接到信令服务'), { reason: 'network' }));
-            else listeners.get('close')?.();
+            else notifyClose();
         });
         ws.addEventListener('error', () => {
             if (!settled) fail(Object.assign(new Error('无法连接到信令服务，请检查网络'), { reason: 'network' }));

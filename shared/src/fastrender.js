@@ -47,7 +47,18 @@ export function webCodecFor(codec) {
  *   低延迟解码正常出帧时写入它；低延迟画面停顿超过 250ms（等关键帧、换编码、解码出错）时，
  *   由原链路解码出的画面补上（setNative 传入原来的轨道）。
  */
-export function attachFastRender(receiver) {
+export function attachFastRender(receiver, { onNeedKey = null } = {}) {
+    // 需要关键帧（解码器重置、丢帧缺口）：请对方立即发一个，不干等下一个自然关键帧（静止画面可能很久才有）；最多 8 秒一次
+    let lastKeyAsk = 0;
+    const askKey = () => {
+        if (!onNeedKey || Date.now() - lastKeyAsk < 8000) return; // 对方“刷新画面”会让编码停一下再恢复：别太频繁
+        lastKeyAsk = Date.now();
+        try {
+            onNeedKey();
+        } catch {
+            /* 忽略 */
+        }
+    };
     const { readable, writable } = receiver.createEncodedStreams();
     const generator = new MediaStreamTrackGenerator({ kind: 'video' });
     const writer = generator.writable.getWriter();
@@ -148,6 +159,7 @@ export function attachFastRender(receiver) {
         needKey = true;
         decodedIds.clear();
         dropPending();
+        askKey();
     }
     function fail() {
         debug.errors += 1;
@@ -203,6 +215,7 @@ export function attachFastRender(receiver) {
             if (type !== 'key' && Array.isArray(meta.dependencies) && meta.dependencies.some((id) => !decodedIds.has(id))) {
                 debug.gaps += 1;
                 needKey = true;
+                askKey();
                 return;
             }
             if (decoder.decodeQueueSize > 30) {
