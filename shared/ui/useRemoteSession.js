@@ -146,9 +146,9 @@ export function useRemoteSession(options = {}) {
             }
         }
         // 连上过的远程因网络断开：自动重新连接（2 / 5 / 10 秒后，最多 3 次）；密码错误、被拒绝等不重连；无密码请求不重连（避免反复弹窗打扰对方）
-        if (stage === 'failed' && wasLive && !userClosed && !lastParams?.request && !lastParams?.scan && autoRetry < 3 && /网络|中断|离线|超时|信令/.test(message || '')) {
+        if (stage === 'failed' && wasLive && !userClosed && !lastParams?.request && !lastParams?.scan && autoRetry < 5 && !/密码|拒绝|不接受|已结束|结束了远程|动态码|权限|版本|禁止|黑名单/.test(message || '')) {
             autoRetry += 1;
-            const delay = [2000, 5000, 10000][autoRetry - 1];
+            const delay = [2000, 5000, 10000, 15000, 20000][autoRetry - 1];
             state.message = `${message}，${delay / 1000} 秒后自动重新连接（第 ${autoRetry} 次）`;
             clearTimeout(autoRetryTimer);
             autoRetryTimer = setTimeout(() => !userClosed && state.stage === 'failed' && reconnect(), delay);

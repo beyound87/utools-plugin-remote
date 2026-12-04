@@ -4,7 +4,7 @@ import { deriveDeviceCode, signText, verifyText, registrationPayload, connectPay
 
 const HEARTBEAT_MS = 25000;
 // 超过这么久没收到任何消息（含心跳回应）即视为“半死”连接（休眠唤醒、切换网络后常见），立即重连
-const PONG_TIMEOUT_MS = 20000; // 心跳发出后这么久没有任何回应：连接已半死
+const PONG_TIMEOUT_MS = 45000; // 心跳发出后这么久没有任何回应：连接已半死（中继跑满带宽时 TCP 可能停顿十几二十秒，不能太急）
 const MAX_CODE_SALT = 32;
 
 function wsUrl(base, path) {

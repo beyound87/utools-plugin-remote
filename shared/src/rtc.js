@@ -466,14 +466,14 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
             restartTimer = setTimeout(() => {
                 restartTimer = null;
                 if (!ended && pc.connectionState !== 'connected') giveUp();
-            }, 6000);
+            }, 30000);
             return;
         }
         if (!ready || restarts >= 3) return giveUp();
         restoreServers?.(); // 正在找直连（只用 STUN）时断了：恢复中继再找线路
-        revertTcp(); // 只用 TCP 中继时线路断了：恢复原配置再找线路
+        if (restarts >= 1) revertTcp(); // 已因丢包改走 TCP 中继：第一次恢复仍用 TCP（换回 UDP 多半还会断），再不行才恢复原配置
         restarts += 1;
-        restartIce();
+        restartIce().then((ok) => !ok && (restarts = Math.max(0, restarts - 1))); // 没发出去（上一次重启还没结束）不算用掉一次机会
         // 15 秒内恢复不了就再试，三次都不行才结束
         restartTimer = setTimeout(() => {
             restartTimer = null;
@@ -537,7 +537,9 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
         upgradeTimer = setTimeout(async () => {
             const info = await readRoute(pc).catch(() => null);
             if (ended) return;
-            if (info?.route !== 'relay') {
+            if (!info) {
+                /* 重启线路期间暂时读不到选中的线路：这一轮不算，免得清零后反复重启 */
+            } else if (info.route !== 'relay') {
                 relaySince = 0; // 不在中继上：重新开始计时
                 upgradeTries = 0;
             } else {
