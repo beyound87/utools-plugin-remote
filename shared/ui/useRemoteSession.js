@@ -118,6 +118,22 @@ export function useRemoteSession(options = {}) {
     let lastTooLong = -1;
     let lastBytes = null; // 上次统计的累计接收字节（算码率）
     let wasLive = false; // 本窗口曾经连上过
+    let resumeQueue = []; // 重连后要自动续传的文件 { id, dir }
+    let lastLiveKey = ''; // 上次连上的是哪台（设备码或局域网地址）
+    let resumeCancelled = false; // 续传期间点了“全部取消”
+    /** 分批续传：每 20 个看一下，正在传的超过 40 个就等一等（不一次打开几百个文件，对方排队也不超限） */
+    async function runResume(queue, gen) {
+        resumeCancelled = false;
+        let n = 0;
+        for (let i = 0; i < queue.length; i++) {
+            if (state.stage !== 'connected' || connectGen !== gen || resumeCancelled) return;
+            if (retryFile(queue[i].id, queue[i].dir)) n += 1;
+            if ((i + 1) % 20 === 0) {
+                while (activeCount() > 40 && state.stage === 'connected' && connectGen === gen && !resumeCancelled) await new Promise((r) => setTimeout(r, 500));
+            }
+        }
+        if (n) notice(`已重新连上，自动续传 ${n} 个没传完的文件`, 4000);
+    }
     let autoRetry = 0;
     let autoRetryTimer = null;
     let stableTimer = null;
@@ -132,6 +148,13 @@ export function useRemoteSession(options = {}) {
         state.stage = stage;
         state.message = message || STAGE_TEXT[stage] || '';
         if (stage === 'connected') {
+            lastLiveKey = lastParams?.code || lastParams?.lan?.host || '';
+            if (resumeQueue.length) {
+                const queue = resumeQueue;
+                resumeQueue = [];
+                const gen = connectGen;
+                setTimeout(() => runResume(queue, gen), 1500); // 等对方的文件通道就绪
+            }
             if (lastParams?.noOwnRelay) lastParams.noOwnRelay = false; // 自备中继只是这一次没连上：之后重连照常优先用它
             if (!liveSince) liveSince = Date.now();
             summarized = false;
@@ -1323,6 +1346,10 @@ export function useRemoteSession(options = {}) {
             return gen === connectGen && !userClosed ? setStage('failed', error.message) : undefined;
         }
         if (userClosed || gen !== connectGen) return signal.close();
+        // 重连：记下上次没传完的（正在传、排队中，或因断线失败的；用户暂停、取消、对方拒收的不算），连上后自动续传
+        // 只在重连同一台电脑时续传（同一窗口换了设备不能把上一台的文件发给新的这台）
+        const deviceKey = lastParams?.code || lastParams?.lan?.host || '';
+        resumeQueue = wasLive && deviceKey && deviceKey === lastLiveKey ? (state.transfers || []).filter((t) => ['sending', 'receiving', 'queued', 'waiting'].includes(t.state) || (t.state === 'failed' && /连接已断开|中断|超时/.test(t.error || ''))).map((t) => ({ id: t.id, dir: t.dir })) : [];
         hub = createFileHub({
             highWater: () => ({ relay: 512 * 1024, lan: 4 * 1024 * 1024 }[state.stats?.route] ?? 2 * 1024 * 1024), // 发送缓冲：够跑满带宽即可，过大会让同一连接里的键鼠、控制消息排队变慢
             sendControl: (message) => session?.sendControl(message),
@@ -2182,11 +2209,16 @@ export function useRemoteSession(options = {}) {
         /** 全部取消：排队和正在传的文件都取消，正在进行的文件夹任务也停下 */
         cancelAllFiles() {
             if (state.sync?.busy) folderJobCancelled = true;
+            resumeQueue = []; // 重连后待自动续传的也不再续
+            resumeCancelled = true;
             downloadTargets.clear(); // 对方那边还排着队的下载：之后发来一律拒收（否则取消后照样接收）
             syncTargets.clear();
             for (const t of state.transfers || []) if (['queued', 'waiting', 'sending', 'receiving', 'paused'].includes(t.state)) hub?.cancel(t.id);
         },
-        clearFiles: () => hub?.clearFinished(),
+        clearFiles: () => {
+            resumeQueue = [];
+            hub?.clearFinished();
+        },
         pushClipboard,
         sendClipboard,
         sendClipboardImage,
