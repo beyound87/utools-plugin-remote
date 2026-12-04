@@ -31,7 +31,7 @@ test('箭头分隔的线路逐段翻译，提示条人数', () => {
     assert.equal(t('局域网 → 中继'), 'LAN → Relay');
     assert.equal(t('局域网 → 直连 → 中继'), 'LAN → Direct → Relay');
     assert.equal(t('本机地址 ↔ 公网地址（UDP）'), 'Local address ↔ Public address (UDP)');
-    assert.equal(t(`${t('{a} 人', { a: 3 })}正在远程控制你的电脑`), '3 people · remote control');
+    assert.equal(t(`${t('{a} 人', { a: 3 })}正在远程控制你的电脑`), '3 people · controlling your computer'); // 名字或人数都通顺
     assert.equal(t('对方正在帮你操作'), 'The other side · helping you');
     setLocale('zh');
 });
