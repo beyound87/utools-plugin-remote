@@ -25,6 +25,19 @@ const DEFAULT = [
     { code: 'Space', x: 74, y: 72 }, { code: 'ShiftLeft', x: 54, y: 72 }, { code: 'KeyE', x: 72, y: 50 }, { code: 'KeyR', x: 86, y: 50 }, { code: 'Escape', x: 1, y: 28 }
 ];
 
+const PRESETS = [
+    ['射击 / 动作', DEFAULT],
+    ['MOBA', [{ code: 'KeyQ', x: 54, y: 70 }, { code: 'KeyW', x: 64, y: 55 }, { code: 'KeyE', x: 76, y: 45 }, { code: 'KeyR', x: 84, y: 64 }, { code: 'KeyD', x: 42, y: 66 }, { code: 'KeyF', x: 30, y: 66 }, { code: 'KeyB', x: 1, y: 70 }, { code: 'Tab', x: 1, y: 28 }, { code: 'Space', x: 16, y: 70 }]],
+    ['方向键', [{ code: 'ArrowUp', x: 16, y: 55 }, { code: 'ArrowLeft', x: 1, y: 72 }, { code: 'ArrowDown', x: 16, y: 72 }, { code: 'ArrowRight', x: 31, y: 72 }, { code: 'KeyZ', x: 70, y: 72 }, { code: 'KeyX', x: 84, y: 60 }, { code: 'Enter', x: 84, y: 80 }, { code: 'Escape', x: 1, y: 28 }]],
+    ['演示 / 看图', [{ code: 'ArrowLeft', x: 1, y: 72 }, { code: 'ArrowRight', x: 84, y: 72 }, { code: 'Space', x: 42, y: 80 }, { code: 'F5', x: 1, y: 28 }, { code: 'Escape', x: 84, y: 28 }]]
+];
+let presetIndex = 0;
+function nextPreset() {
+    presetIndex = (presetIndex + 1) % PRESETS.length;
+    keys.value = PRESETS[presetIndex][1].map((k) => ({ ...k }));
+    presetName.value = PRESETS[presetIndex][0];
+}
+
 function load() {
     try {
         const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
@@ -36,6 +49,7 @@ function load() {
 }
 const keys = ref(load());
 const editing = ref(false);
+const presetName = ref('');
 const picking = ref(false);
 const held = ref(new Set()); // 正按着的键
 watch(keys, (v) => {
@@ -92,6 +106,8 @@ function remove(index) {
 }
 function reset() {
     keys.value = DEFAULT.map((k) => ({ ...k }));
+    presetName.value = '';
+    presetIndex = 0;
 }
 function startEdit() {
     releaseAll();
@@ -117,6 +133,7 @@ function startEdit() {
         <div class="kp-bar">
             <template v-if="editing">
                 <button class="kp-tool" @click="picking = !picking">{{ tr('添加按键') }}</button>
+                <button class="kp-tool" :title="tr('换成常用的按键布局，再拖动微调')" @click="nextPreset">{{ presetName ? tr('模板：') + tr(presetName) : tr('换个模板') }}</button>
                 <button class="kp-tool" @click="reset">{{ tr('恢复默认') }}</button>
                 <button class="kp-tool primary" @click="(editing = false), (picking = false)">{{ tr('完成') }}</button>
             </template>

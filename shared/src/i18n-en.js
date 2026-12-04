@@ -1985,5 +1985,20 @@ export default {
     '10 秒内没打通': 'Not through within 10 s',
     '隐私屏开启时锁定本机键鼠': 'Lock local keyboard and mouse while the privacy screen is on',
     '防止电脑旁的人干扰远程操作；本机随时可按 Ctrl+Alt+End 解除，远程结束自动恢复': 'Stops people at the computer from interfering; press Ctrl+Alt+End locally to unlock at any time, and it is restored when the session ends',
-    '对方电脑旁的人解除了隐私屏': 'Someone at the remote computer turned off the privacy screen'
+    '对方电脑旁的人解除了隐私屏': 'Someone at the remote computer turned off the privacy screen',
+    '游戏（WASD + 鼠标）': 'Game (WASD + mouse)',
+    '办公（摇杆当鼠标）': 'Office (stick as mouse)',
+    '手柄映射：关': 'Gamepad mapping: off',
+    '手柄：关': 'Gamepad: off',
+    '游戏手柄': 'Game pad',
+    '办公手柄': 'Office pad',
+    '已关闭手柄映射': 'Gamepad mapping turned off',
+    '手柄：游戏（WASD + 鼠标）': 'Gamepad: Game (WASD + mouse)',
+    '手柄：办公（摇杆当鼠标）': 'Gamepad: Office (stick as mouse)',
+    '射击 / 动作': 'Shooter / action',
+    '方向键': 'Arrow keys',
+    '演示 / 看图': 'Slides / photos',
+    '换成常用的按键布局，再拖动微调': 'Switch to a common layout, then drag to fine-tune',
+    '模板：': 'Layout: ',
+    '换个模板': 'Layouts'
 };

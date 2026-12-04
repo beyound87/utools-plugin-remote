@@ -275,7 +275,9 @@ public static class UrNative
         privacyForms.Clear();
     }
     /** rects：[[x, y, w, h], ...]（物理像素，每块显示器一项）；全部窗口都确认排除于采集才算成功 */
+    static volatile bool inputLockFailed;
     static bool PrivacyShow(object[] rects, string text, bool lockInput) {
+        inputLockFailed = false;
         if (rects == null || rects.Length == 0 || rects.Length > 16) return false;
         privacyPingTick = Now();
         return (bool)OnPrivacyThread(() => {
@@ -299,7 +301,7 @@ public static class UrNative
             if (privacyForms.Count == 0) return false;
             foreach (var f in privacyForms) f.Show();
             privacyTimer.Start();
-            if (lockInput) LockLocalInput();
+            if (lockInput && !LockLocalInput()) inputLockFailed = true;
             return true;
         });
     }
@@ -312,6 +314,8 @@ public static class UrNative
     static IntPtr kbHook = IntPtr.Zero, msHook = IntPtr.Zero;
     static LowLevelProc kbProc, msProc; // 保持引用，防止被回收
     static bool physCtrl, physAlt;
+    static readonly HashSet<int> swallowedKeys = new HashSet<int>(); // 锁定期间吞掉的按下：对应的抬起也吞
+    static int swallowedButtons; // 同上（鼠标键位掩码）
     static IntPtr KeyboardHook(int nCode, IntPtr wParam, IntPtr lParam) {
         if (nCode >= 0) {
             int vk = Marshal.ReadInt32(lParam), flags = Marshal.ReadInt32(lParam, 8);
@@ -324,7 +328,9 @@ public static class UrNative
                     try { privacyHost.BeginInvoke(new Action(() => ClosePrivacyForms())); } catch { }
                     return CallNextHookEx(kbHook, nCode, wParam, lParam);
                 }
-                return (IntPtr)1; // 挡住本机实体按键
+                if (down) { swallowedKeys.Add(vk); return (IntPtr)1; } // 挡住本机实体按键
+                if (swallowedKeys.Remove(vk)) return (IntPtr)1; // 它的按下被吞了：抬起也吞
+                return CallNextHookEx(kbHook, nCode, wParam, lParam); // 锁定前就按着的键：抬起放行，免得解锁后粘住
             }
         }
         return CallNextHookEx(kbHook, nCode, wParam, lParam);
@@ -332,18 +338,30 @@ public static class UrNative
     static IntPtr MouseHook(int nCode, IntPtr wParam, IntPtr lParam) {
         if (nCode >= 0) {
             int flags = Marshal.ReadInt32(lParam, 12);
-            if ((flags & 0x01) == 0) return (IntPtr)1; // LLMHF_INJECTED 以外：本机实体鼠标，挡住
+            if ((flags & 0x01) == 0) {
+                int msg = (int)wParam;
+                int bit = msg == 0x201 || msg == 0x202 ? 1 : msg == 0x204 || msg == 0x205 ? 2 : msg == 0x207 || msg == 0x208 ? 4 : 0;
+                bool up = msg == 0x202 || msg == 0x205 || msg == 0x208;
+                if (bit != 0 && up && (swallowedButtons & bit) == 0) return CallNextHookEx(msHook, nCode, wParam, lParam); // 锁定前就按着：抬起放行
+                if (bit != 0) swallowedButtons = up ? swallowedButtons & ~bit : swallowedButtons | bit;
+                return (IntPtr)1; // 本机实体鼠标（移动、按键、滚轮）：挡住
+            }
         }
         return CallNextHookEx(msHook, nCode, wParam, lParam);
     }
-    static void LockLocalInput() { // 在隐私屏界面线程（有消息循环）上调用
-        if (kbHook != IntPtr.Zero) return;
+    static bool LockLocalInput() { // 在隐私屏界面线程（有消息循环）上调用
+        if (kbHook != IntPtr.Zero && msHook != IntPtr.Zero) return true;
+        UnlockLocalInput();
         physCtrl = physAlt = false;
+        swallowedKeys.Clear();
+        swallowedButtons = 0;
         kbProc = KeyboardHook;
         msProc = MouseHook;
         var mod = GetModuleHandle(null);
         kbHook = SetWindowsHookEx(13 /* WH_KEYBOARD_LL */, kbProc, mod, 0);
         msHook = SetWindowsHookEx(14 /* WH_MOUSE_LL */, msProc, mod, 0);
+        if (kbHook == IntPtr.Zero || msHook == IntPtr.Zero) { UnlockLocalInput(); return false; } // 只装上一半：都撤掉，如实报告没锁上
+        return true;
     }
     static void UnlockLocalInput() {
         if (kbHook != IntPtr.Zero) { try { UnhookWindowsHookEx(kbHook); } catch { } kbHook = IntPtr.Zero; }
@@ -742,6 +760,7 @@ public static class UrNative
             case "privacyShow": return PrivacyShow(a[0] as object[], a.Length > 1 ? Convert.ToString(a[1]) : "", a.Length > 2 && Convert.ToBoolean(a[2]));
             case "privacyHide": return PrivacyHide();
             case "privacyKeep": { privacyPingTick = Now(); return privacyForms.Count > 0; }
+            case "privacyLockFailed": return inputLockFailed;
             case "clipFiles": return GetClipboardFiles();
             case "setClipFiles": return SetClipboardFiles((object[])a[0]);
             case "wallpaperGet": return GetWallpaper();

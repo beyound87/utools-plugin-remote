@@ -16,6 +16,7 @@ import { viewPrefs, FPS_OPTIONS, CODEC_OPTIONS, TRACKPAD_SPEEDS, SPEEDS } from '
 import { drawInk, LASER_MS, cleanInkText, INK_TEXT_MAX } from '../src/ink.js';
 import FileManager from './FileManager.vue';
 import KeyPad from './KeyPad.vue';
+import { attachGamepad, PAD_TEMPLATES } from '../src/gamepad.js';
 import PasswordInput from './PasswordInput.vue';
 import ScreenCrop from './ScreenCrop.vue';
 import { cropStyle } from './screenCrop.js';
@@ -78,6 +79,29 @@ onBeforeUnmount(() => phoneQuery?.removeEventListener?.('change', onPhoneChange)
 // 手机上悬浮球菜单用底部抽屉（宫格大图标，单手好点）
 const sheetMode = computed(() => props.touch && phone.value);
 const keypadOn = ref(false); // 手机自定义按键层（游戏、常用键）
+// 实体手柄映射成键鼠：插上手柄自动启用（模板记在本机），可切换“游戏 / 办公 / 关闭”
+const padName = ref(''); // 已连接的手柄名（未连接为空）
+const PAD_ORDER = ['game', 'office', 'off'];
+const savedPad = (() => {
+    try {
+        return globalThis.localStorage?.getItem('uremote.padTemplate');
+    } catch {
+        return null; // 浏览器禁用了本地存储
+    }
+})();
+const padTemplate = ref(PAD_ORDER.includes(savedPad) ? savedPad : 'game');
+const padLabel = computed(() => (padTemplate.value === 'off' ? '手柄映射：关' : `手柄：${PAD_TEMPLATES[padTemplate.value].name}`));
+function nextPadTemplate() {
+    padTemplate.value = PAD_ORDER[(PAD_ORDER.indexOf(padTemplate.value) + 1) % PAD_ORDER.length];
+    try {
+        localStorage.setItem('uremote.padTemplate', padTemplate.value);
+    } catch {
+        /* 本地存储不可用：仅本次有效 */
+    }
+    gamepad?.refresh();
+    props.remote.notify?.(padTemplate.value === 'off' ? '已关闭手柄映射' : `手柄已映射为：${PAD_TEMPLATES[padTemplate.value].name}`, 3000);
+}
+let gamepad = null;
 // 手机竖屏：画面靠上，下方空出的黑边放悬浮球和滚轮条（底部面板弹出时也不挡画面，单手拇指也够得着）
 const portraitQuery = typeof matchMedia === 'function' ? matchMedia('(orientation: portrait)') : null;
 const screenPortrait = () => {
@@ -102,6 +126,7 @@ const sheetItems = computed(() => {
         { key: 'kb', icon: 'keyboard', label: '键盘', disabled: viewOnly.value, run: close(openKeyboard) },
         { key: 'keys', icon: 'command', label: '组合键', disabled: viewOnly.value, run: close(() => togglePanel('keys')) },
         { key: 'pad', icon: 'grid', label: keypadOn.value ? '收起按键' : '游戏按键', on: keypadOn.value, disabled: viewOnly.value, run: close(() => (keypadOn.value = !keypadOn.value)) },
+        ...(padName.value ? [{ key: 'gamepad', icon: 'grid', label: padTemplate.value === 'off' ? '手柄：关' : PAD_TEMPLATES[padTemplate.value].name.replace(/（.*$/, '手柄'), on: padTemplate.value !== 'off', disabled: viewOnly.value, run: close(nextPadTemplate) }] : []),
         { key: 'text', icon: 'type', label: '发送文字', disabled: viewOnly.value, run: close(() => togglePanel('text')) },
         { key: 'file', icon: 'transfer', label: '传文件', badge: activeTransfers.value.length || '', run: close(openTransfer) },
         { key: 'clip', icon: 'clipboard', label: '剪贴板', disabled: viewOnly.value, run: close(() => togglePanel('clipboard')) },
@@ -786,6 +811,28 @@ window.addEventListener('pagehide', () => {
 onBeforeUnmount(() => {
     clearInterval(appPoll);
     closeAllAppWindows();
+});
+onMounted(() => {
+    gamepad = attachGamepad({
+        send: (events) => props.remote.sendInput(events),
+        enabled: () => connected.value && !viewOnly.value && !panel.value && !menuOpen.value,
+        template: () => padTemplate.value,
+        onConnect: (name) => {
+            padName.value = name;
+            const c = input?.cursor?.();
+            if (c) gamepad?.setCursor(c[0], c[1]);
+            props.remote.notify?.(padTemplate.value === 'off' ? `已连接手柄：${name}（映射已关闭，可在菜单里打开）` : `已连接手柄：${name}，按键已映射为${PAD_TEMPLATES[padTemplate.value].name}`, 5000);
+        }
+    });
+    if (gamepad.active()) padName.value = '手柄';
+    window.addEventListener('gamepaddisconnected', onPadGone);
+});
+function onPadGone() {
+    if (!gamepad?.active()) padName.value = '';
+}
+onBeforeUnmount(() => {
+    gamepad?.dispose();
+    window.removeEventListener('gamepaddisconnected', onPadGone);
 });
 function screenName(id) {
     return (state.value.screens || []).find((s) => s.id === id)?.name || '屏幕';
@@ -2407,6 +2454,7 @@ function dragBall(event) {
                 <button v-if="touch" class="mi" @click="nextTouchMode">{{ tr('触控方式：') }}{{ TOUCH_TEXT[touchMode] }}</button>
                 <button v-if="touch" class="mi" :disabled="viewOnly" @click="openKeyboard">{{ tr('键盘') }}</button>
                 <button v-if="touch && !sheetMode" class="mi" :disabled="viewOnly" @click="keypadOn = !keypadOn">{{ keypadOn ? tr('收起按键') : tr('游戏按键') }}</button>
+                <button v-if="padName" class="mi" :disabled="viewOnly" :title="padName" @click="nextPadTemplate">{{ tr(padLabel) }}</button>
                 <button class="mi" @click="togglePanel('more')">{{ tr('更多：文件管理、命令行、投屏…') }}</button>
                 <button v-if="otherSessions.length" class="mi" @click="togglePanel('sessions')">{{ tr('切换到另一台电脑（') }}{{ otherSessions.length }}）</button>
                 <button v-if="canMini" class="mi" @click="toggleMini">{{ tr('置顶小窗') }}</button>

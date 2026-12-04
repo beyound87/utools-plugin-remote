@@ -195,6 +195,13 @@ function setPrivacy(on) {
     }
     controlled.privacy = shown;
     clearInterval(privacyKeepTimer);
+    if (shown && settings.privacyLockInput !== false) {
+        try {
+            if (svc.native.privacyLockFailed?.()) notify('隐私屏已开启，但系统没有允许锁定本机键鼠');
+        } catch {
+            /* 旧版助手 */
+        }
+    }
     // 开着期间每 10 秒续约：插件崩溃或被结束后，助手 30 秒内自动撤掉黑屏
     if (shown) privacyKeepTimer = setInterval(() => {
         if (!controlled.privacy) return clearInterval(privacyKeepTimer);

@@ -266,7 +266,7 @@ function alive(win) {
 }
 
 const services = {
-    version: '0.5.76',
+    version: '0.5.77',
     /** 本机网卡地址指纹：换了网络时会变（远程期间据此通知控制端重新找线路） */
     netSignature() {
         const list = [];
@@ -395,6 +395,10 @@ const services = {
             return Boolean(call('privacyShow', clean, String(text || '').slice(0, 200), Boolean(lockInput)));
         },
         /** 隐私屏续约：开着期间定期调用（插件失联 30 秒后助手自动撤掉黑屏） */
+        /** 隐私屏的本机键鼠锁定是否没装上（系统拒绝钩子时如实告知对方） */
+        privacyLockFailed() {
+            return isWindows ? Boolean(call('privacyLockFailed')) : false;
+        },
         privacyKeep() {
             return isWindows ? Boolean(call('privacyKeep')) : true;
         },
