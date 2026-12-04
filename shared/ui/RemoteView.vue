@@ -211,6 +211,10 @@ const zoom = ref({ scale: 1, x: 0, y: 0 });
 const MAX_ZOOM = 4;
 const videoStyle = computed(() => (zoom.value.scale > 1 ? { transform: `translate(${zoom.value.x}px, ${zoom.value.y}px) scale(${zoom.value.scale})`, transformOrigin: '0 0' } : null));
 
+// 旋转屏幕、弹出 / 收起键盘后画面区域变了：放大位置重新夹到范围内（否则露出黑边、画面偏出）
+const reclampZoom = () => zoom.value.scale > 1 && (zoom.value = clampZoom(zoom.value));
+window.addEventListener('resize', reclampZoom);
+onBeforeUnmount(() => window.removeEventListener('resize', reclampZoom));
 function clampZoom({ scale, x, y }) {
     const box = root.value?.getBoundingClientRect();
     if (!box || scale <= 1.001) return { scale: 1, x: 0, y: 0 };
@@ -1429,7 +1433,7 @@ function onOutside(event) {
     const t = event.target;
     if (t.closest?.('.panel, .fm, .topbar, .dock, .menu, .ball, .ink-bar, .rec-chip, .xfer-chip, .chat-chip, .zoom-chip, .overlay, .keys-bar, .tap-play, .mini-restore, .view-only')) return;
     panel.value = '';
-    if (byTouch) swallowUntil = Date.now() + 450; // 触屏：这次触摸随后的 touchstart / touchend 不发给对方
+    if (byTouch) swallowUntil = Date.now() + 600; // 触屏：这次触摸随后的 touchstart / touchend 不发给对方（长于长按 450 毫秒，按住不放也不会变成拖拽）
     event.stopPropagation();
     event.preventDefault();
 }

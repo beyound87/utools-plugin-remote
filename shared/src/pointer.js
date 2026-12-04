@@ -195,8 +195,12 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
             if (touch.dragging) events.push(['u', 0]);
             touch.dragging = false;
         }
+        // 触屏模式按在屏上的手指：全部抬起（坐标用最后已知的光标位置，抬起时对方只看编号）
+        for (const id of fingers.values()) events.push(['t', id, 2, cursor[0], cursor[1]]);
+        fingers.clear();
         if (events.length) pushRelease(...events);
     }
+    const onHidden = () => document.visibilityState === 'hidden' && releaseAll();
 
     // ---------- 触控 ----------
     let touch = null; // { startX, startY, lastX, lastY, startAt, moved, dragging, timer, fingers }
@@ -268,7 +272,10 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
                 out.push(['t', id, 2, point[0], point[1]]);
             }
         }
-        if (out.length) pushNow(...out);
+        if (!out.length) return;
+        // 抬起必须发出去（面板打开、对方改成仅查看时按下的手指也要抬起）；按下、移动照常受“输入可用”限制
+        if (event.type === 'touchend' || event.type === 'touchcancel') pushRelease(...out);
+        else pushNow(...out);
     }
     function onTouchMove(event) {
         if (touchMode() === 'touch') return realTouch(event);
@@ -374,6 +381,8 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
     keyTarget.addEventListener('keyup', onKeyUp);
     const blurTarget = typeof keyTarget.focus === 'function' && keyTarget.window === keyTarget ? keyTarget : window; // 键盘监听在弹出窗口上时，失焦也看那个窗口
     blurTarget.addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', releaseAll);
 
     return {
         releaseAll,
@@ -403,6 +412,8 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
             keyTarget.removeEventListener('keydown', onKeyDown);
             keyTarget.removeEventListener('keyup', onKeyUp);
             blurTarget.removeEventListener('blur', releaseAll);
+            document.removeEventListener('visibilitychange', onHidden);
+            window.removeEventListener('pagehide', releaseAll);
         }
     };
 }

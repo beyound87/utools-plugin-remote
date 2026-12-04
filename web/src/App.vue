@@ -13,6 +13,7 @@ import { normalizeDeviceCode, formatDeviceCode, parseCredentials } from '@uremot
 import { store, touchRecent, removeRecent, renameRecent, thumbs, saveThumb, signalUrl, DEFAULT_SIGNAL_URL, webIdentity, webDeviceName, toggleFav, hasSavedPassword, savePassword, loadPassword, forgetPassword, forgetAllPasswords } from './store.js';
 import { bindPush, pushInfo, boundDevices, unbindPush } from './push.js';
 
+const touch = Boolean(window.matchMedia?.('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !window.matchMedia?.('(any-pointer: fine)').matches)); // 触屏笔记本有触控板 / 鼠标：按电脑处理
 const view = ref('home'); // home | session | settings | help
 const canHelpShare = !('ontouchstart' in window) && Boolean(navigator.mediaDevices?.getDisplayMedia); // 网页求助：电脑浏览器才能共享屏幕
 const code = ref('');
@@ -26,7 +27,7 @@ const remote = shallowRef(null);
 // 手机上传、接收文件时不让屏幕自动熄灭（熄屏后网页被挂起，传输会中断）；传完或页面切到后台即释放
 let transferWake = null;
 let wakePending = false;
-const transferBusy = computed(() => Boolean(remote.value?.state.transfers?.some((t) => ['queued', 'waiting', 'sending', 'receiving'].includes(t.state))));
+const transferBusy = computed(() => Boolean(remote.value?.state.transfers?.some((t) => ['queued', 'waiting', 'sending', 'receiving'].includes(t.state))) || (touch && view.value === 'session' && remote.value?.state.stage === 'connected')); // 传文件，或手机上正在远程：不让屏幕熄灭
 async function syncTransferWake() {
     const want = transferBusy.value && document.visibilityState === 'visible';
     if (want && !transferWake && !wakePending && navigator.wakeLock) {
@@ -49,7 +50,6 @@ async function syncTransferWake() {
 }
 watch(transferBusy, syncTransferWake);
 document.addEventListener('visibilitychange', syncTransferWake); // 切回前台：浏览器已在后台自动释放，传输还没完就重新申请
-const touch = window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window;
 const darkQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
 const applied = ref(applyAppearance(store.appearance, darkQuery?.matches));
 watch(() => ({ ...store.appearance }), (value) => (applied.value = applyAppearance(value, darkQuery?.matches)), { deep: true });
@@ -196,6 +196,7 @@ function connect(target = code.value) {
     });
     remote.value = session;
     view.value = 'session';
+    if (history.state?.uremote !== 'session') history.pushState({ uremote: 'session' }, '');
     // 扫码口令只用一次、且只用于扫到的那台电脑：取出后立刻清掉（再次连接留空密码时走“请求对方允许”，不再发已失效的口令）
     const oneTime = !password.value.trim() && scanKey.value && scanFor === deviceCode ? scanKey.value : '';
     scanKey.value = '';
@@ -247,12 +248,30 @@ function declineRemember() {
     if (offer && !store.rememberDeclined.includes(offer.code)) store.rememberDeclined = [...store.rememberDeclined, offer.code].slice(-100);
 }
 
+// 返回键：远程中按一次提示，2.5 秒内再按才退出（误触侧滑返回不会断开）
+let backArmedAt = 0;
+window.addEventListener('popstate', () => {
+    if (view.value !== 'session' || !remote.value) return;
+    if (Date.now() - backArmedAt < 2500) return leave();
+    backArmedAt = Date.now();
+    history.pushState({ uremote: 'session' }, '');
+    remote.value.notify?.('再按一次返回退出远程', 2500);
+});
+window.addEventListener('beforeunload', (event) => {
+    if (view.value === 'session' && ['connected', 'reconnecting'].includes(remote.value?.state.stage)) {
+        event.preventDefault();
+        event.returnValue = '';
+    }
+});
+
 const lastCode = ref('');
 function leave() {
     setTimeout(refreshOnline, 500);
     remote.value?.disconnect();
     remote.value = null;
     view.value = 'home';
+    if (history.state?.uremote === 'session') history.back(); // 撤掉进入远程时加的那层历史
+    if (window.__uremoteReload) setTimeout(() => location.reload(), 300); // 远程期间网页已更新：回到首页后换成新版
     if (document.fullscreenElement) document.exitFullscreen?.();
 }
 

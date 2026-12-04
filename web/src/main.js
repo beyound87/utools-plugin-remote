@@ -11,6 +11,10 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
             /* 不支持或被浏览器禁用时照常使用网页 */
         });
     // 入口模块可能在 load 事件之后才执行（此前因此从未注册成功）：已加载完就立即注册
+    navigator.serviceWorker.addEventListener?.('controllerchange', () => {
+        if (document.querySelector('.remote')) window.__uremoteReload = true;
+        else location.reload();
+    });
     if (document.readyState === 'complete') register();
     else window.addEventListener('load', register, { once: true });
 }

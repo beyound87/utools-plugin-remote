@@ -106,9 +106,15 @@ function createPuncher(opts = {}) {
             }
             const mapped = [];
             // 依次查（并发会让映射端口交错），多线网络再用一个端口查另一个出口
+            // 国内 STUN 偶尔不响应（实测有一次只查到了另一个出口）：第一个端口查不到就全部改用另一台
+            let server = STUN_CN;
             for (const s of socks) {
-                if (!(await resolve(STUN_CN[0]))) break; // 解析不了 STUN 服务器（断网、DNS 被拦）：不再逐个空等
-                const r = await stun(s, STUN_CN).catch(() => null);
+                if (!(await resolve(server[0]))) break; // 解析不了 STUN 服务器（断网、DNS 被拦）：不再逐个空等
+                let r = await stun(s, server).catch(() => null);
+                if (!r && s === socks[0] && server === STUN_CN) {
+                    server = STUN_INTL;
+                    r = await stun(s, server).catch(() => null);
+                }
                 if (r && isPublicV4(r.ip)) mapped.push(r);
             }
             const intl = await stun(socks[socks.length - 1], STUN_INTL).catch(() => null);
