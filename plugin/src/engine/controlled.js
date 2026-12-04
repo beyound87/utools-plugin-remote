@@ -718,7 +718,7 @@ function wantsHiddenCursor() {
 }
 function syncLocalCursor() {
     const any = [...sessions.values()].some((e) => e.localCursor);
-    if (any && !cursorTimer) cursorTimer = setInterval(pollCursorShape, 60);
+    if (any && !cursorTimer) cursorTimer = setInterval(() => (Date.now() - lastRemoteMoveAt < 3000 || ++cursorIdleTick % 5 === 0) && pollCursorShape(), 60); // 对方停手 3 秒后每 300ms 查一次，省 CPU
     if (!any && cursorTimer) {
         clearInterval(cursorTimer);
         cursorTimer = null;
@@ -734,7 +734,10 @@ function syncLocalCursor() {
 /** 记下“隐藏过本机光标”：原生助手被强制结束来不及恢复时，下次启动据此恢复 */
 const CURSOR_MARK = 'uremote.cursorHidden';
 let cursorMarkFallback = false;
+let cursorIdleTick = 0;
+let cursorMarkCache = null; // 本机存储里的标记读一次存内存（以前每 60ms 读一次）
 function markCursorHidden(on) {
+    cursorMarkCache = Boolean(on);
     try {
         if (on) localStorage.setItem(CURSOR_MARK, '1');
         else localStorage.removeItem(CURSOR_MARK);
@@ -743,8 +746,10 @@ function markCursorHidden(on) {
     }
 }
 function cursorMarked() {
+    if (cursorMarkCache !== null) return cursorMarkCache || cursorMarkFallback;
     try {
-        return localStorage.getItem(CURSOR_MARK) === '1' || cursorMarkFallback;
+        cursorMarkCache = localStorage.getItem(CURSOR_MARK) === '1';
+        return cursorMarkCache || cursorMarkFallback;
     } catch {
         return true;
     }

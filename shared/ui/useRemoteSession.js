@@ -1813,7 +1813,7 @@ export function useRemoteSession(options = {}) {
             notice('当前浏览器不支持录制');
             return false;
         }
-        const limit = downloadLimit();
+        const limit = options.createSink ? downloadLimit() : Math.min(downloadLimit(), 256 * 1024 * 1024); // 网页端录像整段放在内存：最多 256MB（手机 / 长时间录制不至于内存不够）
         recordParts = [];
         // 自动录制时间往往较长：用较低码率，减少内存占用
         recorder = new MediaRecorder(stream.value, { mimeType, videoBitsPerSecond: auto ? 2_000_000 : 4_000_000 });
@@ -1833,7 +1833,7 @@ export function useRemoteSession(options = {}) {
         recorder.ondataavailable = (event) => {
             if (!event.data?.size || !state.recording) return;
             recordParts.push(event.data);
-            state.recording = { ...state.recording, bytes: state.recording.bytes + event.data.size };
+            state.recording.bytes += event.data.size; // 改字段即可（不必每秒换一个新对象触发整块界面刷新）
             // 录像先放在内存里：接近上限时自动停止并保存
             if (state.recording.bytes > limit * 0.95) stopRecording();
         };

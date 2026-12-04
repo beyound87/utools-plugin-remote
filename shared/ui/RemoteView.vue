@@ -1130,7 +1130,7 @@ let shellCursor = 0;
 let thumbTimer = null;
 function captureThumb() {
     const v = video.value;
-    if (!v || !v.videoWidth || state.value.watermark || state.value.privacy || !connected.value) return;
+    if (!v || !v.videoWidth || state.value.watermark || state.value.privacy || !connected.value || document.hidden) return; // 窗口看不见时不截缩略图
     const w = 320;
     const h = Math.round((v.videoHeight / v.videoWidth) * w) || 200;
     const canvas = document.createElement('canvas');

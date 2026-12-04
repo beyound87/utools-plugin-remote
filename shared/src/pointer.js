@@ -32,8 +32,13 @@ function clamp01(value) {
     return Math.min(1, Math.max(0, value));
 }
 
+// 同一帧里的多次移动只读一次画面位置（读布局和样式不便宜，高回报率鼠标每秒上千个移动事件）
+const rectCache = new WeakMap();
 export function normalizePoint(video, clientX, clientY) {
-    const rect = contentRect(video);
+    const now = performance.now();
+    let cached = rectCache.get(video);
+    if (!cached || now - cached.at > 16) rectCache.set(video, (cached = { at: now, rect: contentRect(video) }));
+    const rect = cached.rect;
     if (rect.width <= 0 || rect.height <= 0) return null;
     return [clamp01((clientX - rect.left) / rect.width), clamp01((clientY - rect.top) / rect.height)];
 }
