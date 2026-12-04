@@ -370,14 +370,18 @@ function speedOf(t) {
 function transferLine(t) {
     if ((t.state === 'sending' || t.state === 'receiving') && t.error && !t.held) return tr(t.error); // 例如对方版本不支持暂停接收
     if ((t.state === 'sending' || t.state === 'receiving') && (t.held || t.peerHeld)) return tr(t.held ? '已暂停 · {a} / {b}，点“继续”接着传' : '对方暂停了 · {a} / {b}', { a: formatBytes(t.done), b: formatBytes(t.size) });
-    if (t.state === 'paused') return `已暂停 · ${formatBytes(t.done)} / ${formatBytes(t.size)}，点“继续”从断点接着传`;
-    if (t.state === 'failed' || t.state === 'canceled') return t.error || STATE_TEXT[t.state];
+    if (t.state === 'paused') return tr('已暂停 · {a} / {b}，点“继续”从断点接着传', { a: formatBytes(t.done), b: formatBytes(t.size) });
+    if (t.state === 'failed' || t.state === 'canceled') return tr(t.error || STATE_TEXT[t.state]);
     if (t.state !== 'sending' && t.state !== 'receiving') speedSamples.delete(t.id);
     if (t.state === 'done' && t.print) return tr('已交给对方的打印机');
-    if (t.state === 'done') return `${t.dir === 'out' ? '已发送' : '已接收'} · ${formatBytes(t.size)}${t.resumed ? '（断点续传）' : ''}`;
+    if (t.state === 'done') return tr(t.dir === 'out' ? (t.resumed ? '已发送 · {a}（断点续传）' : '已发送 · {a}') : t.resumed ? '已接收 · {a}（断点续传）' : '已接收 · {a}', { a: formatBytes(t.size) });
     const speed = t.state === 'sending' || t.state === 'receiving' ? speedOf(t) : 0;
     const left = speed > 0 ? Math.ceil((t.size - t.done) / speed) : 0;
-    return `${STATE_TEXT[t.state]} · ${formatBytes(t.done)} / ${formatBytes(t.size)}${speed > 0 ? ` · ${formatBytes(speed)}/s${left > 0 ? ` · 约 ${left > 90 ? Math.ceil(left / 60) + ' 分钟' : left + ' 秒'}` : ''}` : ''}`;
+    // 逐段翻译后再拼（整句拼好再翻译只能靠模糊匹配，英文界面常常对不上）
+    const parts = [tr(STATE_TEXT[t.state]), `${formatBytes(t.done)} / ${formatBytes(t.size)}`];
+    if (speed > 0) parts.push(`${formatBytes(speed)}/s`);
+    if (speed > 0 && left > 0) parts.push(left > 90 ? tr('约 {n} 分钟', { n: Math.ceil(left / 60) }) : tr('约 {n} 秒', { n: left }));
+    return parts.join(' · ');
 }
 
 // 新的接收任务出现时提示一次
@@ -2693,7 +2697,7 @@ function dragBall(event) {
                     <button v-if="state.shells.length < 4" class="sh-tab-add" :title="tr('新开一个命令行')" @click="remote.shellNewTab(), focusShell()"><Icon name="plus" size="14" /></button>
                 </div>
                 <pre ref="shellOut" class="shell-out" :style="{ fontSize: shellFont + 'px' }">{{ state.shell.output || (state.shell.opening ? tr('正在打开…') : '') }}</pre>
-                <div v-if="state.shell.error" class="hint pad err">{{ state.shell.error }}</div>
+                <div v-if="state.shell.error" class="hint pad err">{{ tr(state.shell.error) }}</div>
                 <div class="snips">
                     <button v-for="sn in builtinSnippets" :key="sn[1]" class="snip" :title="tr(sn[1])" :disabled="!state.shell.id" @click="useSnippet(sn[1])">{{ tr(sn[0]) }}</button>
                     <span v-for="sn in mySnippets" :key="sn" class="snip mine" :title="sn"><button class="snip-text" :disabled="!state.shell.id" @click="useSnippet(sn)">{{ sn }}</button><button class="snip-x" :title="tr('删除这条收藏')" @click="dropSnippet(sn)">×</button></span>
@@ -2721,7 +2725,7 @@ function dragBall(event) {
                     <input v-model="procFilter" class="input sm-input" :placeholder="tr('搜索')" />
                     <button class="btn ghost sm" :disabled="state.procs.loading" @click="remote.procList()">{{ state.procs.loading ? tr('读取中') : tr('刷新') }}</button>
                 </div>
-                <div v-if="state.procs.error" class="hint pad err">{{ state.procs.error }}</div>
+                <div v-if="state.procs.error" class="hint pad err">{{ tr(state.procs.error) }}</div>
                 <div class="proc-list">
                     <div class="proc head"><span class="grow">{{ tr('名称') }}</span><span class="num">{{ tr('内存') }}</span><span class="num">{{ tr('CPU 时间') }}</span><span class="act"></span></div>
                     <div v-for="p in procRows" :key="p.pid" class="proc">
@@ -2737,7 +2741,7 @@ function dragBall(event) {
             <template v-else-if="panel === 'resolution'">
                 <div class="panel-title">{{ tr('对方分辨率') }}<small v-if="state.resolution?.current">{{ tr('（当前') }} {{ state.resolution.current.w }} × {{ state.resolution.current.h }}）</small></div>
                 <div v-if="!state.resolution || (state.resolution.busy && !state.resolution.modes.length)" class="hint pad">{{ tr('正在读取…') }}</div>
-                <div v-if="state.resolution?.error" class="hint pad err">{{ state.resolution.error }}</div>
+                <div v-if="state.resolution?.error" class="hint pad err">{{ tr(state.resolution.error) }}</div>
                 <div v-if="resScreens.length > 1" class="presets res-screens">
                     <button v-for="s in resScreens" :key="s.id" :class="{ on: (state.resolution?.screen || state.screen) === s.id }" :disabled="state.resolution?.busy" @click="remote.resolution('list', 0, 0, s.id)">{{ s.name }}</button>
                 </div>

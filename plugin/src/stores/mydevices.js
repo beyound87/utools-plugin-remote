@@ -3,6 +3,7 @@
 //   在线状态：信令服务 /presence，插件窗口可见时每 60 秒刷新
 //   账号密钥：uTools 加密存储 ur.account.key，用于“我的设备”之间免密连接（被控端需显式开启）与协助请求
 import { reactive, watch } from 'vue';
+import { t } from '@uremote/shared/i18n';
 import { ut, local, onDbPull } from '@/platform';
 import { isGroupKey, newGroupKey, groupIds, accountHash } from '@uremote/shared/group';
 import { recent } from '@/stores/recent';
@@ -233,7 +234,7 @@ let presenceReady = false; // 首次查到在线状态前不提醒（启动时�
 function presenceNotify(text) {
     if (!settings.notifyDevices || !presenceReady) return;
     try {
-        ut?.showNotification?.(text);
+        ut?.showNotification?.(t(text));
     } catch {
         /* 忽略 */
     }
@@ -353,7 +354,7 @@ export function onHelpSignal(message) {
     const name = record?.name || message.name || message.from;
     myDevices.helpRequests = [{ code: message.from, name, at: Date.now() }, ...myDevices.helpRequests.filter((r) => r.code !== message.from)].slice(0, 5);
     try {
-        ut?.showNotification?.(`${name} 请求你远程协助，打开 uRemote 即可连接`);
+        ut?.showNotification?.(t('{name} 请求你远程协助，打开 uRemote 即可连接', { name }));
     } catch {
         /* 忽略 */
     }

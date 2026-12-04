@@ -1,6 +1,7 @@
 // 被控引擎：保持在线、接收连接请求、验证、弹窗确认、采集屏幕、执行远程输入、被控提示条。
 // 运行在插件主窗口的渲染进程中（插件隐藏到后台后继续运行，实现无人值守）。
 import { reactive, watch } from 'vue';
+import { t } from '@uremote/shared/i18n';
 import { ut, svc, systemDark } from '@/platform';
 import { settings, displayName, signalUrl, receiveDir, clipboardCanSend, clipboardCanReceive, customIceServers } from '@/stores/settings';
 import { local } from '@/platform';
@@ -114,7 +115,7 @@ function onCast(entry, track) {
 function notify(text) {
     if (!settings.notifyControlled) return;
     try {
-        ut?.showNotification?.(text);
+        ut?.showNotification?.(t(text));
     } catch {
         /* 忽略 */
     }
