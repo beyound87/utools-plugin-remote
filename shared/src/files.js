@@ -43,6 +43,53 @@ function waitAnswer(t, ms, timeoutValue) {
     });
 }
 
+// ---------- 增量传输 ----------
+const DELTA_BLOCK = 1024 * 1024;
+const DELTA_MAX_BLOCKS = 600; // 512MB 以内
+const noDelta = new Set(); // 增量校验失败过的文件：重试时改为整个传
+async function blockHash(data) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    let bin = '';
+    for (let i = 0; i < 12; i++) bin += String.fromCharCode(digest[i]);
+    return btoa(bin);
+}
+const validHashes = (list, max) => Array.isArray(list) && list.length <= max && list.every((h) => typeof h === 'string' && h.length <= 24);
+/** 增量接收：只收改过的块（块号递增、可跳过），写到对应位置；对方说明发了几块后，收齐才算完 */
+function createDeltaReceiver(size, sink) {
+    let last = -1;
+    let count = 0;
+    let failed = null;
+    let expected = null;
+    let received = 0;
+    return {
+        get received() {
+            return received;
+        },
+        get done() {
+            return !failed && expected !== null && count === expected;
+        },
+        get error() {
+            return failed;
+        },
+        expect(n) {
+            expected = n;
+        },
+        async push(chunk) {
+            const offset = chunk.seq * CHUNK_SIZE;
+            const len = chunk.data.length;
+            if (chunk.seq <= last || offset + len > size || (len !== CHUNK_SIZE && offset + len !== size)) {
+                failed = '数据错误';
+                return false;
+            }
+            await sink.writeAt(offset, chunk.data);
+            last = chunk.seq;
+            count += 1;
+            received = Math.max(received, offset + len);
+            return true;
+        }
+    };
+}
+
 export const FILE_TYPES = new Set(['file-offer', 'file-accept', 'file-reject', 'file-done', 'file-cancel', 'file-hold']);
 const HOLD_ACK_MS = 3000; // 请对方暂停后等它确认的时间（旧版本不认识暂停，不会确认）
 
@@ -141,6 +188,7 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
             key: typeof source.key === 'string' && source.key.length <= 80 ? source.key : undefined, // 续传标识（同一文件再次发送时可从断点继续）
             tag: typeof source.tag === 'string' && /^[\w-]{1,32}$/.test(source.tag) ? source.tag : undefined, // 请求标签（双栏下载）
             mtime: Number.isSafeInteger(source.mtime) && source.mtime > 0 ? source.mtime : undefined, // 源文件修改时间（同步用）
+            canDelta: Boolean(globalThis.crypto?.subtle) && !source.purpose && Number.isSafeInteger(source.size) && source.size >= DELTA_BLOCK && !noDelta.has(`${source.name}|${source.size}`), // 对方要覆盖同名旧文件时只传改过的部分
             conflict: ['overwrite', 'rename', 'skip'].includes(source.conflict) ? source.conflict : undefined, // 同名文件：发送前已让用户选好（覆盖 / 改名 / 跳过）
             settled: false,
             view: { id, dir: 'out', ...(source.purpose === 'print' ? { print: true } : {}), name: safeFileName(source.name), rel: safeRelPath(source.rel), size: source.size, done: 0, state: 'queued', error: '', ...(typeof source.tag === 'string' && /^[\w-]{1,32}$/.test(source.tag) ? { tag: source.tag } : {}) }
@@ -206,11 +254,17 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
     async function sendOne(t) {
         update(t, { state: 'waiting' });
         const accepted = waitAnswer(t, ACCEPT_TIMEOUT_MS, { ok: false, reason: 'timeout' });
-        sendControl({ type: 'file-offer', id: t.id, name: t.view.name, size: t.view.size, ...(t.purpose ? { purpose: t.purpose } : {}), ...(t.dir ? { dir: t.dir } : {}), ...(t.rel ? { rel: t.rel } : {}), ...(t.key ? { key: t.key } : {}), ...(t.tag ? { tag: t.tag } : {}), ...(t.mtime ? { mtime: t.mtime } : {}), ...(t.conflict ? { conflict: t.conflict } : {}) });
+        sendControl({ type: 'file-offer', id: t.id, name: t.view.name, size: t.view.size, ...(t.purpose ? { purpose: t.purpose } : {}), ...(t.dir ? { dir: t.dir } : {}), ...(t.rel ? { rel: t.rel } : {}), ...(t.key ? { key: t.key } : {}), ...(t.tag ? { tag: t.tag } : {}), ...(t.mtime ? { mtime: t.mtime } : {}), ...(t.conflict ? { conflict: t.conflict } : {}), ...(t.canDelta ? { canDelta: true } : {}) });
         const answer = await accepted;
         t.onAnswer = null;
         if (t.settled) return;
         if (!answer.ok) return finishOutgoing(t, 'failed', answer.reason === 'timeout' ? '对方没有响应' : answer.reason || '对方拒绝接收');
+        if (t.canDelta && answer.delta && answer.delta.block === DELTA_BLOCK && validHashes(answer.delta.hashes, DELTA_MAX_BLOCKS)) {
+            return sendDelta(t, answer.delta.hashes).catch((error) => {
+                noDelta.add(`${t.view.name}|${t.view.size}`); // 增量出错：重试时整个传
+                throw error;
+            });
+        }
         // 对方已有部分数据（续传）：从该位置继续
         const offsetStart = Number.isSafeInteger(answer.offset) && answer.offset > 0 && answer.offset % CHUNK_SIZE === 0 && answer.offset <= t.view.size ? answer.offset : 0;
         update(t, { state: 'sending', done: offsetStart, resumed: offsetStart });
@@ -241,6 +295,50 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
         else finishOutgoing(t, 'failed', confirmed.reason || '对方未能保存文件');
     }
 
+    /** 增量发送：逐块算摘要，和对方旧文件不同的块才发；最后附上每块摘要，供对方逐块核对 */
+    async function sendDelta(t, have) {
+        update(t, { state: 'sending', done: 0, resumed: 0 });
+        const mine = [];
+        let count = 0;
+        let same = 0;
+        const blocks = Math.max(1, Math.ceil(t.view.size / DELTA_BLOCK));
+        for (let b = 0; b < blocks; b++) {
+            if (t.held || t.heldByPeer) await waitResume(t);
+            if (t.settled || closed) return;
+            const start = b * DELTA_BLOCK;
+            const len = Math.min(DELTA_BLOCK, t.view.size - start);
+            const data = len > 0 ? await t.source.read(start, len) : new Uint8Array(0);
+            if (!data || data.length !== len) throw new Error('读取文件失败');
+            const hash = await blockHash(data);
+            mine.push(hash);
+            if (hash === have[b]) same += len;
+            else {
+                for (let off = 0; off < len; off += CHUNK_SIZE) {
+                    const ch = channel();
+                    if (!ch || ch.readyState !== 'open') throw new Error('连接已断开');
+                    drainOwner = t;
+                    await waitDrain(ch);
+                    drainOwner = null;
+                    if (t.settled) return;
+                    ch.send(encodeChunk(t.id, (start + off) / CHUNK_SIZE, data.subarray(off, Math.min(len, off + CHUNK_SIZE))));
+                    count += 1;
+                }
+            }
+            t.view.done = start + len;
+            t.view.saved = same; // 没重传的字节数（界面可显示“只传了改过的部分”）
+            emit();
+        }
+        sendControl({ type: 'file-done', id: t.id, hashes: mine, count });
+        const backlog = channel()?.bufferedAmount || 0;
+        const confirmed = await waitAnswer(t, ACCEPT_TIMEOUT_MS + Math.ceil(backlog / 8192) * 1000 + 30000, { ok: false, reason: '对方没有确认收到文件' }); // 对方要核对整个文件：多等一会
+        t.onAnswer = null;
+        if (confirmed.ok) finishOutgoing(t, 'done');
+        else {
+            if (/增量/.test(confirmed.reason || '')) noDelta.add(`${t.view.name}|${t.view.size}`); // 校验失败：重试时整个传
+            finishOutgoing(t, 'failed', confirmed.reason || '对方未能保存文件');
+        }
+    }
+
     // ---------- 接收 ----------
     async function onOffer(message) {
         const { id, name, size } = message;
@@ -267,7 +365,7 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
             const tag = typeof message.tag === 'string' && /^[\w-]{1,32}$/.test(message.tag) ? message.tag : undefined;
             const mtime = Number.isSafeInteger(message.mtime) && message.mtime > 0 ? message.mtime : undefined;
             const conflict = ['overwrite', 'rename', 'skip'].includes(message.conflict) ? message.conflict : undefined;
-            sink = await openSink({ id, name: t.view.name, size, purpose, dir, rel, key, tag, mtime, conflict });
+            sink = await openSink({ id, name: t.view.name, size, purpose, dir, rel, key, tag, mtime, conflict, canDelta: message.canDelta === true });
         } catch (error) {
             sink = null;
             t.view.error = error.message;
@@ -293,6 +391,15 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
             return;
         }
         t.sink = sink;
+        // 增量：接收方要覆盖的旧文件可复用，把旧文件的块摘要告诉对方，只收改过的块
+        if (sink.delta && typeof sink.writeAt === 'function' && sink.delta.block === DELTA_BLOCK && validHashes(sink.delta.hashes, DELTA_MAX_BLOCKS)) {
+            t.delta = true;
+            t.receiver = createDeltaReceiver(size, sink);
+            t.view.done = 0;
+            armIdle(t);
+            sendControl({ type: 'file-accept', id, delta: { block: DELTA_BLOCK, hashes: sink.delta.hashes } });
+            return;
+        }
         // 续传：接收方已有部分数据时从该位置继续（只接受块边界）
         const offset = Number.isSafeInteger(sink.offset) && sink.offset > 0 && sink.offset % CHUNK_SIZE === 0 && sink.offset <= size ? sink.offset : 0;
         t.receiver = createReceiver({ id, name: t.view.name, size }, (data) => sink.write(data), offset);
@@ -310,7 +417,7 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
             // 页面在后台或刚被冻结过（定时器晚了很久才触发）：不是对方没发，是本机暂停了；重新计时
             if (globalThis.document?.hidden || Date.now() - armedAt > IDLE_TIMEOUT_MS + 5000) return armIdle(t);
             failIncoming(t, '传输超时：长时间没有收到数据', true, true);
-        }, IDLE_TIMEOUT_MS);
+        }, t.delta ? IDLE_TIMEOUT_MS * 5 : IDLE_TIMEOUT_MS); // 增量：对方要先读完、比对大段相同的内容才发数据，中间可能很久没有数据
     }
 
     function failIncoming(t, error, notify = true, keepPartial = false) {
@@ -347,8 +454,15 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
     }
 
     // file-done 走 control 通道，可能早于最后几块数据到达：两者都到齐才收尾
-    function onDone(t) {
+    function onDone(t, message = {}) {
         if (!t.receiver) return;
+        if (t.delta) {
+            // 增量：对方说明发了几块、每块的摘要（收齐后逐块核对）
+            const count = Number(message.count);
+            if (!Number.isSafeInteger(count) || count < 0 || count > chunkCount(t.view.size) || !validHashes(message.hashes, DELTA_MAX_BLOCKS)) return failIncoming(t, '数据错误');
+            t.deltaHashes = message.hashes;
+            t.receiver.expect(count);
+        }
         t.doneRequested = true;
         t.chain = t.chain.then(() => t.receiver.done && finalize(t));
     }
@@ -357,7 +471,7 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
         if (t.settled || t.finalizing) return;
         t.finalizing = true;
         try {
-            const result = await t.sink.finish();
+            const result = await t.sink.finish(t.delta ? { hashes: t.deltaHashes } : undefined);
             t.settled = true;
             clearTimeout(t.idle);
             t.sink = null;
@@ -375,9 +489,9 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
         const reason = typeof message.reason === 'string' ? message.reason.slice(0, 100) : '';
         if (message.type === 'file-offer') onOffer(message);
         else if (!t) return true;
-        else if (message.type === 'file-accept' && t.view.dir === 'out') t.onAnswer?.({ ok: true, offset: Number.isSafeInteger(message.offset) ? message.offset : 0 });
+        else if (message.type === 'file-accept' && t.view.dir === 'out') t.onAnswer?.({ ok: true, offset: Number.isSafeInteger(message.offset) ? message.offset : 0, ...(message.delta && typeof message.delta === 'object' ? { delta: message.delta } : {}) });
         else if (message.type === 'file-reject' && t.view.dir === 'out') t.onAnswer?.({ ok: false, reason });
-        else if (message.type === 'file-done' && t.view.dir === 'in') onDone(t);
+        else if (message.type === 'file-done' && t.view.dir === 'in') onDone(t, message);
         else if (message.type === 'file-hold') onHold(t, message);
         else if (message.type === 'file-cancel') {
             if (t.view.dir === 'out') {

@@ -25,13 +25,14 @@ let fileConflict = 'rename'; // 同名文件处理（主窗口设置）
 const clipboardSync = ref(true);
 
 /** 对方发来的文件写入接收目录（主窗口设置） */
-function createSink({ name, size, rel, key, localDir, tag, mtime, replace, conflict }) {
+function createSink({ name, size, rel, key, localDir, tag, mtime, replace, conflict, canDelta }) {
     if (!child?.files || !receiveDir) return null;
     // 双栏下载：存到左栏打开的本机文件夹；其他情况存到接收目录。文件夹同步替换同名文件
-    const { token, offset } = child.files.openSink(localDir || receiveDir, name, size, rel, key, Boolean(localDir && replace), mtime || 0, ['overwrite', 'rename', 'skip'].includes(conflict) ? conflict : fileConflict === 'ask' ? 'rename' : fileConflict); // ask：文件管理里已逐个问过，其余（对方主动发来的）按改名
+    const { token, offset, delta } = child.files.openSink(localDir || receiveDir, name, size, rel, key, Boolean(localDir && replace), mtime || 0, ['overwrite', 'rename', 'skip'].includes(conflict) ? conflict : fileConflict === 'ask' ? 'rename' : fileConflict, Boolean(localDir) && canDelta === true); // ask：文件管理里已逐个问过，其余（对方主动发来的）按改名；增量只用于存到本机指定文件夹（覆盖时）
     return {
         write: (data) => child.files.write(token, data),
-        finish: () => ({ path: child.files.finish(token) }),
+        ...(delta ? { delta, writeAt: (offset, data) => child.files.writeAt(token, offset, data) } : {}),
+        finish: (verify) => ({ path: child.files.finish(token, verify) }),
         abort: (keepPartial) => child.files.abort(token, keepPartial),
         offset
     };

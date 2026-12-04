@@ -266,7 +266,7 @@ function alive(win) {
 }
 
 const services = {
-    version: '0.5.81',
+    version: '0.5.82',
     /** 本机网卡地址指纹：换了网络时会变（远程期间据此通知控制端重新找线路） */
     netSignature() {
         const list = [];
@@ -479,9 +479,10 @@ const services = {
             }
             return path.join(base || require('os').homedir(), 'uRemote');
         },
-        openSink: (dir, name, size, rel, key, replace, mtime, policy) => (remoteGuard(), require('./file-io.cjs').assertRemoteNewFile(dir, rel, name), fileIo.openSink(dir, name, size, rel, key, replace === true, mtime, policy)),
+        openSink: (dir, name, size, rel, key, replace, mtime, policy, canDelta) => (remoteGuard(), require('./file-io.cjs').assertRemoteNewFile(dir, rel, name), fileIo.openSink(dir, name, size, rel, key, replace === true, mtime, policy, canDelta === true)),
         write: (token, data) => fileIo.write(token, data),
-        finish: (token) => fileIo.finish(token),
+        writeAt: (token, offset, data) => fileIo.writeAt(token, offset, data),
+        finish: (token, verify) => fileIo.finish(token, verify),
         abort: (token, keepPartial) => fileIo.abort(token, keepPartial),
         walk: (dir) => fileIo.walk(dir),
         openReader: (file) => fileIo.openReader(file),

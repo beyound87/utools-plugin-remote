@@ -1286,7 +1286,7 @@ function createSessionFiles(entry) {
         sendControl: (message) => entry.session.sendControl(message),
         channel: () => entry.session.fileChannel(),
         // 控制端发来的文件：仅完全控制模式接收，写入接收目录；剪贴板图片直接写入剪贴板
-        openSink: ({ name, size, purpose, dir, rel, key, tag, mtime, conflict }) => {
+        openSink: ({ name, size, purpose, dir, rel, key, tag, mtime, conflict, canDelta }) => {
             if (entry.session.mode !== 'full') return null;
             if (controlled.paused) throw new Error('对方暂停了你的操作，暂时不能发送文件');
             if (purpose === 'clipboard') return entryPerms(entry).clipboard ? clipboardImageSink(size) : null;
@@ -1304,10 +1304,11 @@ function createSessionFiles(entry) {
             const replace = Boolean(dir) && typeof tag === 'string' && tag.startsWith('sync-') && tierHas(effectiveTier(entry), 'folderSync');
             // 对方在文件管理里逐个选好的同名处理：改名、跳过都采纳；“覆盖”不可恢复，只在本机设置为“每次询问”或“覆盖”时采纳
             const policy = dir && (conflict === 'rename' || conflict === 'skip' || (conflict === 'overwrite' && ['ask', 'overwrite'].includes(settings.fileConflict))) ? conflict : settings.fileConflict;
-            const { token, offset } = svc.files.openSink(target, name, size, rel, key, replace, mtime || 0, policy);
+            const { token, offset, delta } = svc.files.openSink(target, name, size, rel, key, replace, mtime || 0, policy, Boolean(dir) && canDelta === true); // 增量：只在对方能浏览、指定了文件夹（覆盖已有文件）时
             return {
                 write: (data) => svc.files.write(token, data),
-                finish: () => ({ path: svc.files.finish(token) }),
+                ...(delta ? { delta, writeAt: (offset, data) => svc.files.writeAt(token, offset, data) } : {}),
+                finish: (verify) => ({ path: svc.files.finish(token, verify) }),
                 abort: (keepPartial) => svc.files.abort(token, keepPartial),
                 offset
             };

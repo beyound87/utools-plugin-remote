@@ -108,9 +108,10 @@ expose('child', {
     /** 本机网卡地址指纹（换了网络、回到局域网时会变）：远程线路据此立即重新找更好的线路 */
     netSignature: () => netSignature(),
     files: {
-        openSink: (dir, name, size, rel, key, replace, mtime, policy) => fileIo.openSink(dir, name, size, rel, key, replace === true, mtime, policy),
+        openSink: (dir, name, size, rel, key, replace, mtime, policy, canDelta) => fileIo.openSink(dir, name, size, rel, key, replace === true, mtime, policy, canDelta === true),
         write: (token, data) => fileIo.write(token, data),
-        finish: (token) => fileIo.finish(token),
+        writeAt: (token, offset, data) => fileIo.writeAt(token, offset, data),
+        finish: (token, verify) => fileIo.finish(token, verify),
         abort: (token, keepPartial) => fileIo.abort(token, keepPartial),
         openReader: (file) => fileIo.openReader(file),
         read: (token, offset, length) => fileIo.read(token, offset, length),

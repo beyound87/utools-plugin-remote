@@ -338,13 +338,41 @@ function findResumable(folder, name, size, key) {
     return null;
 }
 
+// ---------- 增量传输（覆盖已有的大文件时只传改过的部分；参考 RustDesk 1.4 / rsync） ----------
+// 接收方把旧文件按 1MB 分块算摘要发给发送方，发送方只发摘要不同的块；收完后逐块核对发送方给的摘要，全部一致才替换旧文件
+const DELTA_BLOCK = 1024 * 1024;
+const DELTA_MIN = 1024 * 1024; // 太小的文件整传更快
+const DELTA_MAX = 512 * 1024 * 1024; // 算摘要要读一遍旧文件：限制大小，避免卡住界面
+const crypto = require('crypto');
+/** 每块 SHA-256 的前 12 字节（base64），与网页端 crypto.subtle 算法一致 */
+function blockHashes(file, size) {
+    const out = [];
+    const fd = fs.openSync(file, 'r');
+    try {
+        const buf = Buffer.allocUnsafe(DELTA_BLOCK);
+        for (let off = 0; off < size; off += DELTA_BLOCK) {
+            const want = Math.min(DELTA_BLOCK, size - off);
+            let got = 0;
+            while (got < want) {
+                const n = fs.readSync(fd, buf, got, want - got, off + got);
+                if (!(n > 0)) break;
+                got += n;
+            }
+            out.push(crypto.createHash('sha256').update(buf.subarray(0, got)).digest().subarray(0, 12).toString('base64'));
+        }
+    } finally {
+        closeQuietly(fd);
+    }
+    return out;
+}
+
 const fileIo = wrapFriendly({
     /**
      * 开始接收一个文件，返回 { token, offset }（offset > 0 表示从断点续传）。
      * @param {string} rel 文件夹传输时的相对子目录
      * @param {string} key 续传标识
      */
-    openSink(dir, name, size, rel = '', key = '', replace = false, mtime = 0, policy = 'rename') {
+    openSink(dir, name, size, rel = '', key = '', replace = false, mtime = 0, policy = 'rename', canDelta = false) {
         if (!Number.isSafeInteger(size) || size < 0) throw new Error('文件大小无效');
         const root = checkDir(dir);
         cleanStale(root);
@@ -371,6 +399,25 @@ const fileIo = wrapFriendly({
         assertWritable(target);
         if (replace && fs.existsSync(target) && !fs.statSync(target).isFile()) throw new Error('同名的是文件夹，无法替换');
         if (replace && fs.existsSync(target) && isExecutableName(clean)) throw new Error('出于安全考虑，不能覆盖已有的程序或脚本文件（已跳过）');
+        // 增量：要覆盖的旧文件够大，发送方也支持：先复制一份旧文件当底稿，只接收改过的块
+        if (replace && canDelta === true && size >= DELTA_MIN && size <= DELTA_MAX) {
+            const old = fs.statSync(target, { throwIfNoEntry: false });
+            if (old && old.isFile() && old.size >= DELTA_MIN && old.size <= DELTA_MAX) {
+                const hashes = blockHashes(target, old.size);
+                const temp = `${target}.${Date.now().toString(36)}${seq}${PART_SUFFIX}`;
+                let fd;
+                try {
+                    fs.copyFileSync(target, temp);
+                    fd = fs.openSync(temp, 'r+');
+                } catch (error) {
+                    fs.rmSync(temp, { force: true }); // 复制到一半失败（磁盘满等）：不留半截底稿
+                    throw error;
+                }
+                const token = `sink-${++seq}`;
+                sinks.set(token, { fd, temp, target, root: folder, written: 0, position: 0, size, meta: null, replace: true, mtime: Number.isSafeInteger(mtime) && mtime > 0 ? mtime : 0, delta: true });
+                return { token, offset: 0, delta: { block: DELTA_BLOCK, hashes } };
+            }
+        }
         const temp = replace ? `${target}.${Date.now().toString(36)}${seq}${PART_SUFFIX}` : target + PART_SUFFIX; // 带时间：上次崩溃留下的临时文件不会撞名
         const fd = fs.openSync(temp, 'wx');
         const meta = target + META_SUFFIX;
@@ -398,12 +445,47 @@ const fileIo = wrapFriendly({
         sink.written += data.length;
         return sink.written;
     },
-    /** 收齐后改名为正式文件，返回保存路径 */
-    finish(token) {
+    /** 增量接收：把改过的块写到指定位置（其余位置保留旧文件的内容） */
+    writeAt(token, offset, data) {
+        const sink = sinks.get(token);
+        if (!sink || !sink.delta) throw new Error('接收已结束');
+        if (!(data instanceof Uint8Array) || !Number.isSafeInteger(offset) || offset < 0 || offset + data.length > sink.size) throw new Error('数据超出文件大小');
+        try {
+            let off = 0;
+            while (off < data.length) {
+                const n = fs.writeSync(sink.fd, data, off, data.length - off, offset + off);
+                if (!(n > 0)) throw new Error('写入失败');
+                off += n;
+            }
+        } catch (error) {
+            if (error?.code === 'ENOSPC') throw new Error('接收方磁盘空间不足');
+            throw friendlyFsError(error);
+        }
+        sink.written += data.length;
+        return sink.written;
+    },
+    /** 收齐后改名为正式文件，返回保存路径；增量接收时 verify.hashes 为发送方每块的摘要，逐块核对一致才替换 */
+    finish(token, verify = null) {
         const sink = sinks.get(token);
         if (!sink) throw new Error('接收已结束');
         sinks.delete(token);
-        closeQuietly(sink.fd);
+        if (sink.delta) {
+            try {
+                fs.ftruncateSync(sink.fd, sink.size); // 新文件比旧的小：截掉多出来的
+            } catch (error) {
+                closeQuietly(sink.fd);
+                fs.rmSync(sink.temp, { force: true });
+                throw friendlyFsError(error);
+            }
+            closeQuietly(sink.fd);
+            const want = verify && Array.isArray(verify.hashes) ? verify.hashes : null;
+            const got = want && want.length === Math.ceil(sink.size / DELTA_BLOCK) ? blockHashes(sink.temp, sink.size) : null;
+            if (!got || got.some((h, i) => h !== want[i])) {
+                fs.rmSync(sink.temp, { force: true }); // 旧文件没动
+                throw new Error('增量传输校验失败，旧文件未改动，请重试');
+            }
+            sink.written = sink.size;
+        } else closeQuietly(sink.fd);
         if (sink.written !== sink.size) {
             fs.rmSync(sink.temp, { force: true });
             if (sink.meta) fs.rmSync(sink.meta, { force: true });
