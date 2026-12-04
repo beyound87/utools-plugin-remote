@@ -586,6 +586,7 @@ function statsText(s) {
 .info div { display: flex; gap: 12px; padding: 8px 0; font-size: 13px; border-bottom: 1px solid var(--border); }
 .info div:last-child { border-bottom: 0; }
 .info span { width: 72px; flex: none; color: var(--text-3); }
+:root[lang='en'] .info span { width: 128px; } /* 英文标签（Password-free access）更长：不折成两三行 */
 .info b { font-weight: 500; min-width: 0; word-break: break-all; }
 @media (max-width: 760px) {
     .hub { --extras-left: 0px; }

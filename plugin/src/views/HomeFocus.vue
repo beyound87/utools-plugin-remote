@@ -71,7 +71,7 @@ function start() {
 .code { font-size: 54px; font-weight: 800; letter-spacing: 6px; font-variant-numeric: tabular-nums; margin: 4px 0; }
 .pwd { color: var(--text-2); font-size: 17px; }
 .pwd b { color: var(--text); letter-spacing: 3px; }
-.acts { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
+.acts { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 14px; } /* 英文按钮更宽：窗口窄时换行，不溢出 */
 .pwd .btn + .btn { margin-left: 8px; }
 .pill { border-radius: var(--radius-pill); height: 38px; padding: 0 18px; }
 .state { margin-top: 10px; font-size: 12px; color: var(--text-3); display: flex; align-items: center; gap: 6px; justify-content: center; }

@@ -491,7 +491,7 @@ public static class UrNative
         helperMutex = new Mutex(true, "Local\\uRemote.NativeHelper." + pipeName, out created);
         if (!created) return;
         InitCursors();
-        AppDomain.CurrentDomain.ProcessExit += (s, e) => { lock (CursorLock) RestoreCursor(true); };
+        AppDomain.CurrentDomain.ProcessExit += (s, e) => { ReleaseAllHeld(); lock (CursorLock) RestoreCursor(true); };
         WatchOwner(ownerPid);
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
@@ -546,9 +546,58 @@ public static class UrNative
         thread.Start();
     }
 
+    // 按下未抬起的键（"k:扫描码:扩展"）与鼠标键（"b:编号"），按连接分别记录
+    [ThreadStatic] static HashSet<string> held;
+    static readonly object HeldLock = new object();
+    static readonly List<HashSet<string>> AllHeld = new List<HashSet<string>>();
+    static void ReleaseHeld(HashSet<string> set)
+    {
+        if (set == null) return;
+        var list = new List<INPUT>();
+        lock (HeldLock)
+        {
+            foreach (var k in set)
+            {
+                var p = k.Split(':');
+                if (p[0] == "k")
+                {
+                    var input = new INPUT { type = INPUT_KEYBOARD };
+                    input.u.ki.wScan = (ushort)int.Parse(p[1]);
+                    input.u.ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP | (p[2] == "1" ? KEYEVENTF_EXTENDEDKEY : 0);
+                    list.Add(input);
+                }
+                else if (p[0] == "b")
+                {
+                    var input = new INPUT { type = INPUT_MOUSE };
+                    switch (int.Parse(p[1]))
+                    {
+                        case 0: input.u.mi.dwFlags = MOUSEEVENTF_LEFTUP; break;
+                        case 1: input.u.mi.dwFlags = MOUSEEVENTF_MIDDLEUP; break;
+                        case 2: input.u.mi.dwFlags = MOUSEEVENTF_RIGHTUP; break;
+                        case 3: input.u.mi.dwFlags = MOUSEEVENTF_XUP; input.u.mi.mouseData = 1; break;
+                        case 4: input.u.mi.dwFlags = MOUSEEVENTF_XUP; input.u.mi.mouseData = 2; break;
+                        default: continue;
+                    }
+                    list.Add(input);
+                }
+            }
+            set.Clear();
+        }
+        if (list.Count == 0) return;
+        try { var arr = list.ToArray(); SendInput((uint)arr.Length, arr, Marshal.SizeOf(typeof(INPUT))); } catch { }
+    }
+    static void ReleaseAllHeld()
+    {
+        List<HashSet<string>> sets;
+        lock (HeldLock) sets = new List<HashSet<string>>(AllHeld);
+        foreach (var set in sets) ReleaseHeld(set);
+    }
+
     static void Serve(NamedPipeServerStream server)
     {
         try { SetThreadDpiAwarenessContext(PerMonitorAwareV2); } catch { }
+        held = new HashSet<string>();
+        lock (HeldLock) AllHeld.Add(held);
         try
         {
             var reader = new StreamReader(server, new UTF8Encoding(false));
@@ -571,7 +620,12 @@ public static class UrNative
             }
         }
         catch { }
-        finally { try { server.Dispose(); } catch { } }
+        finally
+        {
+            ReleaseHeld(held); // 连接断开：这条连接按下的键、鼠标键全部抬起
+            lock (HeldLock) AllHeld.Remove(held);
+            try { server.Dispose(); } catch { }
+        }
     }
 
     static int I(object value) { return Convert.ToInt32(value); }
@@ -717,6 +771,25 @@ public static class UrNative
         var array = list.ToArray();
         var sent = SendInput((uint)array.Length, array, Marshal.SizeOf(typeof(INPUT)));
         if (sent != array.Length) throw new Exception("系统拒绝了输入（对方当前窗口可能需要管理员权限）");
+        if (held != null)
+        {
+            lock (HeldLock)
+            {
+                foreach (var item in events)
+                {
+                    var e = item as object[];
+                    if (e == null || e.Length < 2) continue;
+                    var type = Convert.ToString(e[0]);
+                    if ((type == "kd" || type == "ku") && e.Length >= 3)
+                    {
+                        var key = "k:" + I(e[1]) + ":" + (I(e[2]) != 0 ? "1" : "0");
+                        if (type == "kd") held.Add(key); else held.Remove(key);
+                    }
+                    else if (type == "d") held.Add("b:" + I(e[1]));
+                    else if (type == "u") held.Remove("b:" + I(e[1]));
+                }
+            }
+        }
         return (int)sent;
     }
 

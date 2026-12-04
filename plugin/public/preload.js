@@ -55,9 +55,16 @@ function posix() {
     return posixHost;
 }
 
+let keepAwakeWanted = false; // 助手重启后据此恢复
 function call(op, ...args) {
     if (isWindows) {
-        if (!connection) connection = windowsHost().createNativeHost();
+        if (!connection) {
+            connection = windowsHost().createNativeHost();
+            // 助手重新拉起后：之前设置的“远程期间保持唤醒”要重新告诉它（否则远程中途屏幕会睡眠）
+            connection.onReconnect?.(() => {
+                if (keepAwakeWanted) connection.send('keepAwake', true);
+            });
+        }
         return connection.call(op, ...args);
     }
     if (isMac || isLinux) return posix().call(op, ...args);
@@ -339,6 +346,7 @@ const services = {
         },
         /** 远程期间防止电脑休眠、关屏（Windows 系统助手；macOS 用系统自带的 caffeinate） */
         keepAwake(on) {
+            keepAwakeWanted = Boolean(on);
             if (isWindows) return Boolean(call('keepAwake', Boolean(on)));
             if (isMac) {
                 if (on && !caffeinate) {

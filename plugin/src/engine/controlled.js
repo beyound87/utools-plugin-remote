@@ -790,13 +790,20 @@ async function applyInput(sid, events) {
         entry.rect = await physicalRect(entry.screenId);
         entry.rectAt = Date.now();
         if (!entry.rect) return;
+    } else if (entry.screenId && entry.screenId !== SUPER_SCREEN && !windowHandle(entry.screenId) && Date.now() - (entry.rectAt || 0) > 2000) {
+        entry.rectAt = Date.now();
+        if (Date.now() - cursorMap.at > 15000) cursorScreen(); // 顺带刷新采集源与显示器的对应关系
+        const displayId = cursorMap.list.find((s) => s.id === entry.screenId)?.display;
+        const display = displayId && (ut.getAllDisplays?.() || []).find((d) => String(d.id) === displayId);
+        const r = display && displayRect(display);
+        if (r && (!entry.rect || r.x !== entry.rect.x || r.y !== entry.rect.y || r.width !== entry.rect.width || r.height !== entry.rect.height)) entry.rect = r;
     }
     if (!entry.rect) entry.rect = await physicalRect(entry.screenId);
     if (!sessions.has(entry.sid) || controlled.paused || localDecisionPending()) return; // 等窗口位置期间会话结束、本机暂停或弹出确认：不再注入
     try {
         const native = toNative(entry, events, entry.rect);
         yieldBarFor(native); // 先让开再注入：移入后立刻点击也不落在提示条上
-        svc.native.input(native);
+        for (let i = 0; i < native.length; i += 200) svc.native.input(native.slice(i, i + 200)); // 助手每批最多 200 条：分批，免得尾部的抬起被截掉而卡键
         for (const event of events) entry.pressed.track(event); // 注入成功后再记录按下 / 抬起
         entry.elevatedWarned = false;
         if (events.some((e) => e[0] === 'm')) lastRemoteMoveAt = Date.now();
@@ -2604,7 +2611,13 @@ window.addEventListener('pagehide', () => {
     if (wallpaperHidden) restoreWallpaper();
     if (controlled.privacy) setPrivacy(false);
     if (changedDisplays.size) restoreResolutions();
-    if (superActive) svc?.native?.displayTopology?.('extend'); // 插件退出：立即恢复多屏
+    if (superActive) {
+        try {
+            if (svc?.native?.displayTopology?.('extend')) superFlag(false); // 插件退出：立即恢复多屏；恢复成功就不用下次启动再恢复
+        } catch {
+            /* 下次启动时据标记恢复 */
+        }
+    }
     if (cursorMarked()) {
         try {
             svc?.native?.hideCursor?.(false); // 插件退出 / 重载：立即恢复本机光标
@@ -2644,6 +2657,11 @@ export function startControlled() {
     if (!startedOnce) {
         startedOnce = true;
         if (superFlag() && svc?.native?.displayTopology) endOneScreen();
+        try {
+            svc?.native?.privacyHide?.(); // 上次异常退出可能留下隐私屏黑窗：启动时清掉
+        } catch {
+            /* 助手不可用 */
+        }
         // 每天自动更换临时密码：每 10 分钟检查一次（远程进行中不换，免得影响重连）
         const dailyRotate = () => settings.tempPasswordPolicy === 'daily' && !controlled.sessions.length && tempPasswordAge() > 86400000 && rotateTempPassword().catch(() => {});
         dailyRotate();

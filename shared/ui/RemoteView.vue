@@ -2809,6 +2809,11 @@ button.route:hover { background: var(--surface-2); }
     .topbar .lbl, .topbar .dd { display: none; }
     .topbar .tb { padding: 0 9px; }
 }
+/* 英文按钮文字长得多：窗口不够宽时更早只显示图标（否则工具条出现横向滚动，“断开”被挤到看不见） */
+@media (max-width: 1150px) {
+    :root[lang='en'] .topbar .lbl, :root[lang='en'] .topbar .dd { display: none; }
+    :root[lang='en'] .topbar .tb { padding: 0 9px; }
+}
 .tb:hover:not(:disabled) { background: var(--surface-2); }
 .tb:disabled, .dk:disabled, .mi:disabled { opacity: 0.4; cursor: default; }
 .dk.armed { background: var(--danger); color: #fff; }
