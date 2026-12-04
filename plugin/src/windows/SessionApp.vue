@@ -157,6 +157,7 @@ async function mcpOp(op, args) {
     }
     if (op === 'shell') {
         if (st.perms?.shell === false) throw new Error('对方没有允许命令行');
+        if (typeof args.command !== 'string' || !args.command.trim()) throw new Error('缺少要执行的命令');
         if (!st.shell.id) {
             remote.shellOpen();
             for (let i = 0; i < 25 && !st.shell.id; i++) await sleep(200);
@@ -166,7 +167,7 @@ async function mcpOp(op, args) {
         const tab = st.shell; // 执行期间用户切换标签也读这一个
         const start = tab.total || 0;
         remote.shellSwitch(tab.key);
-        remote.shellSend(String(args.command));
+        remote.shellSend(String(args.command ?? ''));
         // 输出停止变化 1.5 秒视为执行完；最长等 timeout 秒（按累计字数判断，不受显示上限截断影响）
         const until = Date.now() + (Number(args.timeout) || 15) * 1000;
         let last = start;

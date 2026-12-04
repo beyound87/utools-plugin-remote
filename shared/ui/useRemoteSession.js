@@ -1199,9 +1199,11 @@ export function useRemoteSession(options = {}) {
                 punchWaiter = { resolve: (v) => (clearTimeout(timer), resolve(v)), reject: (e) => (clearTimeout(timer), reject(e)) };
                 session.sendControl({ type: 'punch', step: 'prepare', info: mine.info });
             });
-            const result = await options.punch.start(id, peerInfo, 10000);
+            const seen = (await session?.remoteSrflx?.().catch(() => [])) || [];
+            const merged = { ...peerInfo, mapped: [...(peerInfo?.mapped || []), ...seen.filter((e) => !(peerInfo?.mapped || []).some((m) => m.ip === e.ip && m.port === e.port))].slice(0, 64) };
+            const result = await options.punch.start(id, merged, 12000);
             id = null;
-            state.punch = { ...state.punch, state: 'done', ok: Boolean(result), ms: result?.ms || 0, how: result?.how || '', mine: (mine.info?.mapped || []).length, theirs: (peerInfo?.mapped || []).length, mineRange: portRanges(mine.info?.mapped), theirRange: portRanges(peerInfo?.mapped) };
+            state.punch = { ...state.punch, state: 'done', ok: Boolean(result), ms: result?.ms || 0, how: result?.how || '', mine: (mine.info?.mapped || []).length, theirs: (peerInfo?.mapped || []).length, mineRange: portRanges(mine.info?.mapped), theirRange: portRanges(merged.mapped) };
         } catch (error) {
             if (id) options.punch.close(id);
             state.punch = { ...state.punch, state: 'failed', reason: error.message };
@@ -1214,7 +1216,7 @@ export function useRemoteSession(options = {}) {
         const by = new Map();
         for (const e of Array.isArray(list) ? list : []) {
             if (!e || typeof e.ip !== 'string' || !Number.isInteger(e.port)) continue;
-            const ip = e.ip.replace(/^(d+.d+)..*/, '$1.x.x');
+            const ip = e.ip.replace(/^(\d+\.\d+)\..*/, '$1.x.x');
             by.set(ip, [...(by.get(ip) || []), e.port]);
         }
         return [...by].map(([ip, ports]) => `${ip} ${Math.min(...ports)}~${Math.max(...ports)}（${ports.length}）`).join(' / ');
@@ -1325,7 +1327,8 @@ export function useRemoteSession(options = {}) {
             highWater: () => ({ relay: 512 * 1024, lan: 4 * 1024 * 1024 }[state.stats?.route] ?? 2 * 1024 * 1024), // 发送缓冲：够跑满带宽即可，过大会让同一连接里的键鼠、控制消息排队变慢
             sendControl: (message) => session?.sendControl(message),
             channel: () => session?.fileChannel || null,
-            openSink: (offer) => {
+            openSink: (incoming) => {
+                const { conflict: _peerConflict, ...offer } = incoming; // 对方给的同名处理方式不采纳（只用本机在文件管理里选的）
                 if (offer.purpose === 'clipboard') return remoteImageSink(offer);
                 if (offer.purpose === 'clipboard-files') return remoteFilesSink(offer);
                 if (offer.tag?.startsWith('sync-')) {

@@ -869,6 +869,12 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
         /** 手动重新寻找线路（测试与“网络有变化”时用） */
         restartIce: () => restartIce(),
         stats: () => readRoute(pc),
+        /** 对方在浏览器线路里出现过的公网地址（打洞测试用来补充对方各端口段的预测起点） */
+        async remoteSrflx() {
+            const out = [];
+            (await pc.getStats()).forEach((s) => s.type === 'remote-candidate' && s.candidateType === 'srflx' && s.address && s.port && out.push({ ip: s.address, port: s.port }));
+            return out.slice(0, 48);
+        },
         /** 连接诊断：双方候选地址类型与每条线路的尝试结果（地址只保留前两段） */
         async diag() {
             const report = await pc.getStats();

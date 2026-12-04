@@ -40,7 +40,7 @@ const RELAY_QUOTA = Object.fromEntries(Object.entries(LIMITS).map(([tier, l]) =>
 const RELAY_CHECK_MS = 15 * 60 * 1000; // 有控制端连着、且有中继凭证时每 15 分钟核对一次用量
 const RELAY_CHECK_IDLE_MS = 60 * 60 * 1000; // 没有控制端连着（凭证仍在有效期内）时每小时核对一次：照样能发现超额，查询少四分之三
 const RELAY_USAGE_TTL_MS = 10 * 60 * 1000; // 设备用量查询结果缓存 10 分钟
-const MAX_USERNAMES = 3000; // 每台设备每月记录的凭证数上限
+const MAX_USERNAMES = 900; // 每台设备每月记录的凭证数上限（账本整份存一个值，单值上限 128 KiB，每条约 130 字节）
 const CONFIG_ROOM = '__config__'; // 存放白名单的特殊房间
 let whitelistCache = { at: 0, codes: new Set() };
 let whitelistRefreshing = null;
@@ -625,6 +625,7 @@ export class DeviceRoom extends DurableObject {
         }
         const flags = {};
         const iceServers = await this.iceServers(meta, flags);
+        if (this.controllerBySid(sid)?.readyState !== 1) return void (await this.revokeSid(sid).catch(() => {})); // 等凭证期间控制端已断开：作废，不再通知被控端
         // limited：因次数限制没发中继凭证（控制端据此给出准确的失败原因，而不是笼统的“网络限制”）
         controller.send(encodeMessage({ type: 'ice-servers', sid, iceServers, ...(flags.limited ? { limited: true } : {}) }));
         device.send(encodeMessage({ type: 'ice-servers', sid, iceServers }));
