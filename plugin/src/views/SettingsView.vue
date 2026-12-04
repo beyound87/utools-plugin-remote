@@ -749,6 +749,7 @@ const hoursText = computed(() => {
                     <label v-if="isWindows" class="row toggle" style="margin-top: 10px"><input v-model="settings.hideWallpaper" type="checkbox" /> {{ tr('临时隐藏桌面壁纸（画面更简单，省流量、更流畅；结束后自动恢复）') }}</label>
                     <label v-if="isWindows && settings.allowPrivacy" class="row toggle" style="margin-top: 8px"><input v-model="settings.autoPrivacy" type="checkbox" /> {{ tr('被远程控制时自动开启隐私屏（适合无人值守的电脑，防止旁人看到屏幕）') }}</label>
                     <label v-if="isWindows" class="row toggle" style="margin-top: 8px"><input v-model="settings.allowPrivacy" type="checkbox" /> {{ tr('允许对方开启隐私屏（本机屏幕变黑、对方照常看，可随时在顶部提示条关闭）') }}</label>
+                    <label v-if="isWindows && settings.allowPrivacy" class="row toggle"><input v-model="settings.privacyLockInput" type="checkbox" /> <span class="tl">{{ tr('隐私屏开启时锁定本机键鼠') }}<small>{{ tr('防止电脑旁的人干扰远程操作；本机随时可按 Ctrl+Alt+End 解除，远程结束自动恢复') }}</small></span></label>
                     <input v-if="isWindows && settings.allowPrivacy" v-model="settings.privacyText" class="input" maxlength="60" :placeholder="tr('隐私屏上显示的文字（默认：这台电脑正在被远程维护，请勿操作）')" style="margin-top: 6px" />
                     <label class="row toggle" style="margin-top: 8px"><input v-model="settings.notifyControlled" type="checkbox" /> {{ tr('被远程开始与结束时弹出系统通知') }}</label>
                     <label class="row toggle" style="margin-top: 8px"><input v-model="settings.notifyDevices" type="checkbox" /> {{ tr('我的设备上线、离线时弹出系统通知') }}</label>

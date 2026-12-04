@@ -1982,5 +1982,8 @@ export default {
     '新建文件夹失败': 'Failed to create the folder',
     '打洞测试': 'Hole punch test',
     '进行中…': 'Running…',
-    '10 秒内没打通': 'Not through within 10 s'
+    '10 秒内没打通': 'Not through within 10 s',
+    '隐私屏开启时锁定本机键鼠': 'Lock local keyboard and mouse while the privacy screen is on',
+    '防止电脑旁的人干扰远程操作；本机随时可按 Ctrl+Alt+End 解除，远程结束自动恢复': 'Stops people at the computer from interfering; press Ctrl+Alt+End locally to unlock at any time, and it is restored when the session ends',
+    '对方电脑旁的人解除了隐私屏': 'Someone at the remote computer turned off the privacy screen'
 };

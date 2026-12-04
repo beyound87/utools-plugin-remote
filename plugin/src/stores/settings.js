@@ -109,6 +109,7 @@ function load() {
         allowPrivacy: stored.allowPrivacy !== false,
         /** 隐私屏上显示的文字 */
         privacyText: typeof stored.privacyText === 'string' ? stored.privacyText.slice(0, 60) : '',
+        privacyLockInput: stored.privacyLockInput !== false, // 隐私屏期间锁定本机键鼠（默认开）
         /** 被控开始与结束时弹出系统通知 */
         notifyControlled: stored.notifyControlled !== false,
         notifyDevices: stored.notifyDevices !== false, // 我的设备上线 / 离线提醒

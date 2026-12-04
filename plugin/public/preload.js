@@ -266,7 +266,7 @@ function alive(win) {
 }
 
 const services = {
-    version: '0.5.75',
+    version: '0.5.76',
     /** 本机网卡地址指纹：换了网络时会变（远程期间据此通知控制端重新找线路） */
     netSignature() {
         const list = [];
@@ -388,11 +388,11 @@ const services = {
             return false;
         },
         /** 隐私屏（Windows）：rects 为各显示器的物理像素矩形 [x, y, w, h]；系统确认排除于屏幕采集才返回 true */
-        privacyShow(rects, text) {
+        privacyShow(rects, text, lockInput = false) {
             if (!isWindows || !Array.isArray(rects)) return false;
             const clean = rects.slice(0, 16).filter((r) => Array.isArray(r) && r.length === 4 && r.every(Number.isInteger)).map((r) => r.slice());
             if (!clean.length) return false;
-            return Boolean(call('privacyShow', clean, String(text || '').slice(0, 200)));
+            return Boolean(call('privacyShow', clean, String(text || '').slice(0, 200), Boolean(lockInput)));
         },
         /** 隐私屏续约：开着期间定期调用（插件失联 30 秒后助手自动撤掉黑屏） */
         privacyKeep() {

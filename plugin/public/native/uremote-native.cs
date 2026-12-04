@@ -269,12 +269,13 @@ public static class UrNative
         return privacyHost.Invoke(work);
     }
     static void ClosePrivacyForms() {
+        UnlockLocalInput(); // 隐私屏撤掉（远程结束、插件失联 30 秒、本机 Ctrl+Alt+End）：本机键鼠一并恢复
         privacyTimer.Stop();
         foreach (var f in privacyForms) { try { f.Close(); f.Dispose(); } catch { } }
         privacyForms.Clear();
     }
     /** rects：[[x, y, w, h], ...]（物理像素，每块显示器一项）；全部窗口都确认排除于采集才算成功 */
-    static bool PrivacyShow(object[] rects, string text) {
+    static bool PrivacyShow(object[] rects, string text, bool lockInput) {
         if (rects == null || rects.Length == 0 || rects.Length > 16) return false;
         privacyPingTick = Now();
         return (bool)OnPrivacyThread(() => {
@@ -298,8 +299,55 @@ public static class UrNative
             if (privacyForms.Count == 0) return false;
             foreach (var f in privacyForms) f.Show();
             privacyTimer.Start();
+            if (lockInput) LockLocalInput();
             return true;
         });
+    }
+    // ---------- 隐私屏期间锁定本机键鼠（只挡实体输入；远程注入的带“注入”标记，照常通过） ----------
+    delegate IntPtr LowLevelProc(int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int idHook, LowLevelProc fn, IntPtr hMod, uint threadId);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hhk);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
+    static IntPtr kbHook = IntPtr.Zero, msHook = IntPtr.Zero;
+    static LowLevelProc kbProc, msProc; // 保持引用，防止被回收
+    static bool physCtrl, physAlt;
+    static IntPtr KeyboardHook(int nCode, IntPtr wParam, IntPtr lParam) {
+        if (nCode >= 0) {
+            int vk = Marshal.ReadInt32(lParam), flags = Marshal.ReadInt32(lParam, 8);
+            bool injected = (flags & 0x10) != 0; // LLKHF_INJECTED
+            if (!injected) {
+                bool down = wParam == (IntPtr)0x100 || wParam == (IntPtr)0x104;
+                if (vk == 0x11 || vk == 0xA2 || vk == 0xA3) physCtrl = down;
+                if (vk == 0x12 || vk == 0xA4 || vk == 0xA5) physAlt = down;
+                if (down && vk == 0x23 && physCtrl && physAlt) { // Ctrl+Alt+End：本机解除锁定并撤掉隐私屏
+                    try { privacyHost.BeginInvoke(new Action(() => ClosePrivacyForms())); } catch { }
+                    return CallNextHookEx(kbHook, nCode, wParam, lParam);
+                }
+                return (IntPtr)1; // 挡住本机实体按键
+            }
+        }
+        return CallNextHookEx(kbHook, nCode, wParam, lParam);
+    }
+    static IntPtr MouseHook(int nCode, IntPtr wParam, IntPtr lParam) {
+        if (nCode >= 0) {
+            int flags = Marshal.ReadInt32(lParam, 12);
+            if ((flags & 0x01) == 0) return (IntPtr)1; // LLMHF_INJECTED 以外：本机实体鼠标，挡住
+        }
+        return CallNextHookEx(msHook, nCode, wParam, lParam);
+    }
+    static void LockLocalInput() { // 在隐私屏界面线程（有消息循环）上调用
+        if (kbHook != IntPtr.Zero) return;
+        physCtrl = physAlt = false;
+        kbProc = KeyboardHook;
+        msProc = MouseHook;
+        var mod = GetModuleHandle(null);
+        kbHook = SetWindowsHookEx(13 /* WH_KEYBOARD_LL */, kbProc, mod, 0);
+        msHook = SetWindowsHookEx(14 /* WH_MOUSE_LL */, msProc, mod, 0);
+    }
+    static void UnlockLocalInput() {
+        if (kbHook != IntPtr.Zero) { try { UnhookWindowsHookEx(kbHook); } catch { } kbHook = IntPtr.Zero; }
+        if (msHook != IntPtr.Zero) { try { UnhookWindowsHookEx(msHook); } catch { } msHook = IntPtr.Zero; }
     }
     static bool PrivacyHide() {
         if (privacyThread == null) return true;
@@ -691,9 +739,9 @@ public static class UrNative
             case "focusWindow": return FocusWindow(Convert.ToInt64(a[0]));
             case "displayTopology": return DisplayTopology(Convert.ToString(a[0]));
             case "keepAwake": return KeepAwake(Convert.ToBoolean(a[0]));
-            case "privacyShow": return PrivacyShow(a[0] as object[], a.Length > 1 ? Convert.ToString(a[1]) : "");
+            case "privacyShow": return PrivacyShow(a[0] as object[], a.Length > 1 ? Convert.ToString(a[1]) : "", a.Length > 2 && Convert.ToBoolean(a[2]));
             case "privacyHide": return PrivacyHide();
-            case "privacyKeep": { privacyPingTick = Now(); return true; }
+            case "privacyKeep": { privacyPingTick = Now(); return privacyForms.Count > 0; }
             case "clipFiles": return GetClipboardFiles();
             case "setClipFiles": return SetClipboardFiles((object[])a[0]);
             case "wallpaperGet": return GetWallpaper();

@@ -186,7 +186,10 @@ function setPrivacy(on) {
     if (!privacySupported() || !settings.allowPrivacy) return false;
     let shown = false;
     try {
-        shown = svc.native.privacyShow(ut.getAllDisplays().map((d) => displayRect(d)).map((r) => [r.x, r.y, r.width, r.height].map(Math.round)), settings.privacyText || '');
+        // 隐私屏开着时默认锁定本机实体键鼠（对方注入的照常生效）；本机随时可按 Ctrl+Alt+End 解除
+        const lock = settings.privacyLockInput !== false;
+        const text = (settings.privacyText || '这台电脑正在被远程维护，请勿操作') + (lock ? '\n\n本机键盘鼠标已暂时锁定，按 Ctrl+Alt+End 可解除' : '');
+        shown = svc.native.privacyShow(ut.getAllDisplays().map((d) => displayRect(d)).map((r) => [r.x, r.y, r.width, r.height].map(Math.round)), text, lock);
     } catch {
         shown = false; // 助手不可用：不开启（宁可没有隐私屏，也不能让对方看到黑屏）
     }
@@ -195,10 +198,18 @@ function setPrivacy(on) {
     // 开着期间每 10 秒续约：插件崩溃或被结束后，助手 30 秒内自动撤掉黑屏
     if (shown) privacyKeepTimer = setInterval(() => {
         if (!controlled.privacy) return clearInterval(privacyKeepTimer);
+        let still = true;
         try {
-            svc.native.privacyKeep?.();
+            still = svc.native.privacyKeep?.() !== false;
         } catch {
             /* 助手重启中：下次再续 */
+        }
+        if (!still) {
+            // 本机按 Ctrl+Alt+End 撤掉了隐私屏（或助手已撤掉）：同步状态并告诉对方
+            clearInterval(privacyKeepTimer);
+            controlled.privacy = false;
+            updateBar();
+            for (const entry of sessions.values()) entry.session.sendControl({ type: 'privacy', on: false, message: '对方电脑旁的人解除了隐私屏' });
         }
     }, 10000);
     updateBar();
