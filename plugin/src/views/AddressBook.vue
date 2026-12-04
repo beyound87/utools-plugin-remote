@@ -11,7 +11,7 @@ import { signalUrl } from '@/stores/settings';
 import { recent } from '@/stores/recent';
 import { entitlement } from '@/stores/entitlement';
 import { limitsFor } from '@uremote/shared/entitlement';
-import { formatDeviceCode } from '@uremote/shared/identity';
+import { formatDeviceCode, normalizeDeviceCode } from '@uremote/shared/identity';
 import { useHome, showToast, openMembership } from '@/useHome';
 
 const emit = defineEmits(['back']);
@@ -29,8 +29,9 @@ const renaming = ref({ id: '', name: '' });
 
 const groupLimit = computed(() => limitsFor(entitlement.value).addressGroups);
 const items = computed(() => {
-    const k = keyword.value.trim().toLowerCase();
-    return book.items.filter((i) => (group.value === 'all' || i.group === group.value) && (!tag.value || (i.tags || []).includes(tag.value)) && (!k || i.name.toLowerCase().includes(k) || i.code.includes(k.replace(/\s/g, '')) || i.note.toLowerCase().includes(k) || (i.tags || []).some((t) => t.toLowerCase().includes(k))));
+    const norm = (v) => String(v || '').toLowerCase().replace(/[\s-]/g, '');
+    const k = norm(keyword.value);
+    return book.items.filter((i) => (group.value === 'all' || i.group === group.value) && (!tag.value || (i.tags || []).includes(tag.value)) && (!k || [i.name, i.code, i.note, ...(i.tags || [])].some((v) => norm(v).includes(k))));
 });
 const groupName = (id) => book.groups.find((g) => g.id === id)?.name || '';
 const notInBook = computed(() => recent.list.filter((r) => !book.items.some((i) => i.code === r.code)).slice(0, 8));
@@ -43,7 +44,10 @@ function edit(item = null, fromRecent = false) {
 
 function saveItem() {
     try {
-        upsertItem(editing.value);
+        const e = editing.value;
+        const old = e.isNew ? book.items.find((i) => i.code === normalizeDeviceCode(e.code)) : null;
+        // 添加的设备已在地址簿：没填的项保留原来的（以前会整条覆盖，分组、标签、备注都丢了）
+        upsertItem(old ? { ...e, name: e.name || old.name, group: e.group || old.group, note: e.note || old.note, tags: e.tags || (old.tags || []).join('，') } : e);
         showToast(editing.value.isNew ? '已添加到地址簿' : '已保存');
         editing.value = null;
     } catch (error) {
@@ -165,11 +169,11 @@ function finishRename() {
                 <button :class="{ on: group === 'all' }" @click="group = 'all'">{{ tr('全部') }} <small>{{ book.items.length }}</small></button>
                 <button :class="{ on: group === '' }" @click="group = ''">{{ tr('未分组') }}</button>
                 <div v-for="g in book.groups" :key="g.id" class="g-row">
-                    <input v-if="renaming.id === g.id" v-model="renaming.name" class="input g-input" maxlength="20" @keydown.enter="finishRename" @blur="finishRename" />
+                    <input v-if="renaming.id === g.id" v-model="renaming.name" class="input g-input" maxlength="20" @keydown.enter="!$event.isComposing && finishRename()" @blur="finishRename" />
                     <button v-else :class="{ on: group === g.id }" @click="group = g.id" @dblclick="renaming = { id: g.id, name: g.name }">{{ tr(g.name) }}</button>
                     <template v-if="group === g.id && renaming.id !== g.id"><button class="x" :title="tr('给分组改名')" :aria-label="tr('改名')" @click="renaming = { id: g.id, name: g.name }"><Icon name="edit" size="13" /></button><button class="x" :title="tr('删除分组（设备移到未分组）')" :aria-label="tr('删除分组')" :class="{ armed: delGroupArmed === g.id }" @click="confirmRemoveGroup(g.id)"><Icon name="trash" size="13" /></button></template>
                 </div>
-                <input v-if="newGroup !== null" v-model="newGroup" class="input g-input" maxlength="20" :placeholder="tr('分组名称，回车创建')" @keydown.enter="createGroup" @keydown.esc="newGroup = null" />
+                <input v-if="newGroup !== null" v-model="newGroup" class="input g-input" maxlength="20" :placeholder="tr('分组名称，回车创建')" @keydown.enter="!$event.isComposing && createGroup()" @keydown.esc="newGroup = null" />
                 <button v-else class="add-g" @click="newGroup = ''"><Icon name="plus" size="14" />{{ tr('新建分组') }}</button>
                 <p class="hint">{{ groupLimit === Infinity ? '' : tr('免费版最多 {n} 个分组', { n: groupLimit }) }}</p>
                 <template v-if="allTags.length">
@@ -190,7 +194,7 @@ function finishRename() {
                     <span class="ico" :class="{ on: online[item.code] }" :title="online[item.code] ? tr('在线') : tr('离线或未知')"><Icon name="monitor" size="18" /></span>
                     <span class="grow">
                         <b class="ellipsis">{{ item.name || formatDeviceCode(item.code) }}</b>
-                        <small>{{ formatDeviceCode(item.code) }}{{ item.group ? ` · ${groupName(item.group)}` : '' }}{{ hasSavedPassword(item.code) ? tr(' · 已记住密码') : '' }}</small>
+                        <small>{{ formatDeviceCode(item.code) }}{{ item.group ? ` · ${groupName(item.group)}` : '' }}{{ (book.pwRev || 0) >= 0 && hasSavedPassword(item.code) ? tr(' · 已记住密码') : '' }}</small>
                         <small v-if="item.note" class="note ellipsis">{{ item.note }}</small>
                         <span v-if="item.tags?.length" class="tags"><button v-for="t in item.tags" :key="t" class="tag" :class="{ on: tag === t }" :title="tr('只看标签：') + t" @click="tag = tag === t ? '' : t">{{ t }}</button></span>
                     </span>

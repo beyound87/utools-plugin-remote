@@ -2008,6 +2008,8 @@ export function useRemoteSession(options = {}) {
             browse('fs-get', { path, tag });
         },
         hasLocalFiles: Boolean(options.localFiles),
+        /** 已请求下载、对方还没发完的文件数（一次选几百个文件下载时据此分批请求，对方队列最多 200 个） */
+        downloadBacklog: () => downloadTargets.size + activeCount(),
         /** 同名文件处理设置（插件主窗口设置；ask = 每次询问） */
         conflictMode: () => options.conflictMode?.() || 'rename',
         canSaveFolders: Boolean(options.createSink), // 插件：整个文件夹可直接存到接收目录

@@ -244,8 +244,16 @@ async function download(names = remoteSel.value) {
     const picked = names.map((name) => ({ item: entryOf(fs.value.entries, name), path: remotePath(name) })); // 开始时定下：下载期间切换目录也不影响
     const choices = props.dual ? await confirmConflicts(picked.filter((p) => p.item && !p.item.dir).map((p) => p.item), localDir === lfs.value.path ? lfs.value.entries : []) : new Map();
     if (!choices) return; // 取消
+    let asked = 0;
     for (const { item, path } of picked) {
         if (!item) continue;
+        // 一次选很多文件：每请求 50 个看一下，对方还没发完的超过 120 个就等一等（对方同时排队最多 200 个，超出的会被拒）
+        if (!item.dir && ++asked % 50 === 0) {
+            while ((props.remote.downloadBacklog?.() || 0) > 120) {
+                if (state.value.stage !== 'connected') return;
+                await new Promise((r) => setTimeout(r, 400));
+            }
+        }
         const choice = choices.get(item.name);
         if (choice === 'skip') continue;
         if (!props.dual) {

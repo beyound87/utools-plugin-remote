@@ -375,6 +375,8 @@ export function useHome() {
         const peer = target && !device.online ? lan.peers.find((p) => p.code === target && p.direct) : null;
         const lanTarget = ip ? { host: ip, port: 0 } : peer ? { host: peer.address, port: peer.direct } : null;
         if (target === device.code) return showToast('不能连接本机', 'error');
+        const already = svc && sessions.list.find((s) => s.code === (target || ip) && svc.windows.isOpen(s.id));
+        if (already) return svc.windows.focus(already.id); // 已经开着这台的远程窗口：切过去
         // 不填密码：向对方请求控制（对方需开启“无密码请求控制”，并点允许）
         if (!String(password || '').trim()) showToast('未填密码：将向对方发送控制请求，需要对方点“允许”');
         if (!svc) return showToast('请在 uTools 中使用', 'error');
@@ -528,8 +530,7 @@ export function useHome() {
     }
     function closeSession(id) {
         svc?.windows.send(id, { type: 'disconnect' }); // 会话窗口保存完录像后自己关闭
-        setTimeout(() => svc?.windows.isOpen(id) && svc.windows.close(id), 15000);
-        sessions.list = sessions.list.filter((s) => s.id !== id);
+        setTimeout(() => svc?.windows.isOpen(id) && svc.windows.close(id), 15000); // 窗口关闭时由 closed 事件从列表移除
     }
     function saveNote() {
         if (ui.note) setRecentNote(ui.note.code, ui.note.text);

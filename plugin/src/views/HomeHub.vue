@@ -70,9 +70,9 @@ const hubTabs = computed(() => [
 ]);
 const lastAtOf = (d) => d.lastAt || recentOf(d.code)?.lastAt || 0;
 const hubList = computed(() => {
-    const k = hub.value.q.trim().toLowerCase().replace(/\s/g, '');
+    const k = hub.value.q.trim().toLowerCase().replace(/[\s-]/g, '');
     let list = hub.value.tab === 'all' ? all.value : all.value.filter((d) => d.kind === hub.value.tab);
-    if (k) list = list.filter((d) => [d.name, d.code, d.note, recentOf(d.code)?.note].some((x) => String(x || '').toLowerCase().replace(/\s/g, '').includes(k)));
+    if (k) list = list.filter((d) => [d.name, d.code, d.note, recentOf(d.code)?.note].some((x) => String(x || '').toLowerCase().replace(/[\s-]/g, '').includes(k)));
     const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), 'zh-CN');
     const sorted = [...list];
     if (hub.value.sort === 'name') sorted.sort(byName);
@@ -345,7 +345,7 @@ function statsText(s) {
                         </div>
                     </div>
                     <div v-else-if="hubList.length" class="dev-list">
-                        <div v-for="d in hubList" :key="'l' + d.code" class="dev-row" :class="{ off: !d.online }" @click="selCode = d.code">
+                        <div v-for="d in hubList" :key="'l' + d.code" class="dev-row" :class="{ off: !d.online }" role="button" tabindex="0" @click="selCode = d.code" @keydown.enter.self="selCode = d.code" @keydown.space.self.prevent="selCode = d.code">
                             <span class="dr-dot" :class="{ on: d.online, lan: d.lan }"></span>
                             <b class="ellipsis">{{ nameOf(d) }}</b>
                             <span class="mono dr-code">{{ h.formatDeviceCode(d.code) }}</span>
@@ -375,8 +375,8 @@ function statsText(s) {
                     </div>
                 </div>
                 <div v-if="editing" class="edit-card">
-                    <input v-model="editing.name" class="input" maxlength="40" :placeholder="tr('名称，例如：客户-王总电脑')" @keydown.enter="saveEdit" @keydown.esc="editing = null" />
-                    <input v-model="editing.note" class="input" maxlength="200" :placeholder="tr('备注（可选）')" @keydown.enter="saveEdit" @keydown.esc="editing = null" />
+                    <input v-model="editing.name" class="input" maxlength="40" :placeholder="tr('名称，例如：客户-王总电脑')" @keydown.enter="!$event.isComposing && saveEdit()" @keydown.esc="editing = null" />
+                    <input v-model="editing.note" class="input" maxlength="200" :placeholder="tr('备注（可选）')" @keydown.enter="!$event.isComposing && saveEdit()" @keydown.esc="editing = null" />
                     <button class="btn primary sm" @click="saveEdit">{{ tr('保存') }}</button>
                     <button class="btn soft sm" @click="editing = null">{{ tr('取消') }}</button>
                 </div>

@@ -80,10 +80,18 @@ const sheetMode = computed(() => props.touch && phone.value);
 const keypadOn = ref(false); // 手机自定义按键层（游戏、常用键）
 // 手机竖屏：画面靠上，下方空出的黑边放悬浮球和滚轮条（底部面板弹出时也不挡画面，单手拇指也够得着）
 const portraitQuery = typeof matchMedia === 'function' ? matchMedia('(orientation: portrait)') : null;
-const portrait = ref(Boolean(portraitQuery?.matches));
-const onPortraitChange = (e) => (portrait.value = e.matches);
+const screenPortrait = () => {
+    const type = globalThis.screen?.orientation?.type;
+    return type ? type.startsWith('portrait') : Boolean(portraitQuery?.matches);
+};
+const portrait = ref(screenPortrait());
+const onPortraitChange = () => (portrait.value = screenPortrait());
 portraitQuery?.addEventListener?.('change', onPortraitChange);
-onBeforeUnmount(() => portraitQuery?.removeEventListener?.('change', onPortraitChange));
+globalThis.screen?.orientation?.addEventListener?.('change', onPortraitChange);
+onBeforeUnmount(() => {
+    portraitQuery?.removeEventListener?.('change', onPortraitChange);
+    globalThis.screen?.orientation?.removeEventListener?.('change', onPortraitChange);
+});
 const portraitSheet = computed(() => sheetMode.value && portrait.value);
 const sheetItems = computed(() => {
     const close = (fn) => () => {
@@ -2394,6 +2402,7 @@ function dragBall(event) {
                 <button class="mi" @click="toggleAudio">{{ state.audio ? tr('关闭远程声音') : tr('开启远程声音') }}</button>
                 <button v-if="touch" class="mi" @click="nextTouchMode">{{ tr('触控方式：') }}{{ TOUCH_TEXT[touchMode] }}</button>
                 <button v-if="touch" class="mi" :disabled="viewOnly" @click="openKeyboard">{{ tr('键盘') }}</button>
+                <button v-if="touch && !sheetMode" class="mi" :disabled="viewOnly" @click="keypadOn = !keypadOn">{{ keypadOn ? tr('收起按键') : tr('游戏按键') }}</button>
                 <button class="mi" @click="togglePanel('more')">{{ tr('更多：文件管理、命令行、投屏…') }}</button>
                 <button v-if="otherSessions.length" class="mi" @click="togglePanel('sessions')">{{ tr('切换到另一台电脑（') }}{{ otherSessions.length }}）</button>
                 <button v-if="canMini" class="mi" @click="toggleMini">{{ tr('置顶小窗') }}</button>
@@ -2919,6 +2928,7 @@ button.route:hover { background: var(--surface-2); }
 .ball { opacity: 0.9; transition: opacity 0.3s; }
 .twheel { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: space-between; width: 30px; height: 150px; padding: 6px 0; border-radius: 15px; background: rgba(20, 20, 30, 0.38); color: rgba(255, 255, 255, 0.85); touch-action: none; opacity: 0.55; transition: opacity 0.2s, background 0.2s; }
 .remote.portrait video.screen:not(.fill) { object-position: 50% 0%; } /* 竖屏画面靠上（指针换算按 object-position 计算，见 pointer.js contentRect） */
+.remote[data-style='console'] .twheel { right: 64px; } /* 右侧有竖排工具条：滚轮条让到它左边 */
 .remote.portrait .twheel { top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); transform: none; right: 18px; } /* 放到画面下方黑边，不再盖住对方窗口右侧的滚动条 */
 .remote.portrait .privacy-chip, .remote.portrait .privacy-hint { top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); } /* 底部居中留给提示消息 */
 .remote.portrait .privacy-chip, .remote.portrait .privacy-hint { left: 12px; right: auto; transform: none; max-width: calc(100% - 90px); } /* 右下角留给悬浮球 */
