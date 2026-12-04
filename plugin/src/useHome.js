@@ -78,7 +78,10 @@ const ui = reactive({ qrOpen: false, filesOpen: false, view: 'home', settingsTab
 /** 打开会员页（可高亮某个功能） */
 export const homeUi = ui;
 
+/** 会员页暂不开放：设置里隐藏“会员”标签，需要会员的入口只提示、不跳转（恢复时改为 false） */
+export const MEMBERSHIP_HIDDEN = true;
 export function openMembership(feature = '') {
+    if (MEMBERSHIP_HIDDEN) return showToast('这个功能暂未开放');
     ui.settingsTab = 'member';
     ui.highlight = feature;
     ui.view = 'settings';

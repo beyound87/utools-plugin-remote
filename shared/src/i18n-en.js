@@ -2034,5 +2034,6 @@ export default {
     '已接收 · {a}': 'Received · {a}',
     '已接收 · {a}（断点续传）': 'Received · {a} (resumed)',
     '约 {n} 分钟': 'about {n} min',
-    '约 {n} 秒': 'about {n} s'
+    '约 {n} 秒': 'about {n} s',
+    '这个功能暂未开放': 'This feature is not available yet'
 };

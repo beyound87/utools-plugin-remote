@@ -15,7 +15,7 @@ import { tierHas, requiredTierName } from '@uremote/shared/entitlement';
 import { svc as services, WEB_URL } from '@/platform';
 import { accountKey } from '@/stores/mydevices';
 import { STYLES, ACCENTS, RADIUS_MAX } from '@uremote/shared/theme';
-import { showToast } from '@/useHome';
+import { showToast, MEMBERSHIP_HIDDEN } from '@/useHome';
 import { ut, DEFAULT_SIGNAL_URL } from '@/platform';
 import { lan } from '@/stores/lan';
 import { controlled, queryRelayStatus, startBroadcast, stopBroadcast, endShareSessions, requestPushToken, clearPush } from '@/engine/controlled';
@@ -46,7 +46,7 @@ import { viewPrefs, FPS_OPTIONS, CODEC_OPTIONS } from '@uremote/shared/ui/viewPr
 
 const props = defineProps({ initialTab: { type: String, default: '' }, highlight: { type: String, default: '' } });
 const emit = defineEmits(['back']);
-const tab = ref(props.initialTab || 'appearance');
+const tab = ref(props.initialTab && !(MEMBERSHIP_HIDDEN && props.initialTab === 'member') ? props.initialTab : 'appearance');
 watch(tab, (value) => value === 'network' && queryRelayStatus(), { immediate: true }); // 直接打开网络页也读取一次
 watch(() => props.initialTab, (value) => value && (tab.value = value));
 const fixed = ref({ open: false, password: '', confirm: '', error: '', saving: false });
@@ -514,7 +514,7 @@ const hoursText = computed(() => {
         </div>
         <div v-else class="body">
             <nav class="tabs">
-                <button :class="{ on: tab === 'member' }" @click="tab = 'member'">{{ tr('会员') }}</button>
+                <button v-if="!MEMBERSHIP_HIDDEN" :class="{ on: tab === 'member' }" @click="tab = 'member'">{{ tr('会员') }}</button>
                 <button :class="{ on: tab === 'appearance' }" @click="tab = 'appearance'">{{ tr('外观') }}</button>
                 <button :class="{ on: tab === 'security' }" @click="tab = 'security'">{{ tr('被控与安全') }}</button>
                 <button :class="{ on: tab === 'control' }" @click="tab = 'control'">{{ tr('控制别人') }}</button>
@@ -523,7 +523,7 @@ const hoursText = computed(() => {
                 <button :class="{ on: tab === 'network' }" @click="tab = 'network'">{{ tr('网络') }}</button>
                 <button :class="{ on: tab === 'device' }" @click="tab = 'device'">{{ tr('本机与通用') }}</button>
             </nav>
-            <section v-if="tab === 'member'" class="pane">
+            <section v-if="tab === 'member' && !MEMBERSHIP_HIDDEN" class="pane">
                 <MembershipPane :highlight="highlight" />
             </section>
 
