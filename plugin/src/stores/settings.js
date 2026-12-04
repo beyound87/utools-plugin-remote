@@ -96,7 +96,7 @@ function load() {
         /** 被远程控制开始时自动开启隐私屏（Windows） */
         autoPrivacy: Boolean(stored.autoPrivacy),
         /** 收到同名文件时：rename 自动改名 / overwrite 覆盖 / skip 跳过 */
-        fileConflict: ['rename', 'overwrite', 'skip'].includes(stored.fileConflict) ? stored.fileConflict : 'rename',
+        fileConflict: ['ask', 'rename', 'overwrite', 'skip'].includes(stored.fileConflict) ? stored.fileConflict : 'ask',
         /** 允许对方不输密码直接“请求控制”（每次都要本机点允许） */
         allowRequest: Boolean(stored.allowRequest),
         /** 对方多久没有操作自动断开（分钟，0 = 不断开；仅完全控制） */

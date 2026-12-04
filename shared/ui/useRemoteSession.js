@@ -626,6 +626,23 @@ export function useRemoteSession(options = {}) {
         return job.dir;
     }
 
+    // 文件传输对方栏：按设备记住上次打开的文件夹（只存在本机浏览器 / 插件的本地存储里）
+    const dirKey = () => (lastParams?.code ? `uremote.fmdir.${lastParams.code}` : '');
+    function savedRemoteDir() {
+        try {
+            return (dirKey() && globalThis.localStorage?.getItem(dirKey())) || '';
+        } catch {
+            return ''; // 浏览器禁用了本地存储
+        }
+    }
+    function rememberRemoteDir(path) {
+        try {
+            if (dirKey() && path) globalThis.localStorage?.setItem(dirKey(), path);
+        } catch {
+            /* 浏览器禁用了本地存储 */
+        }
+    }
+    let triedSavedDir = '';
     function onBrowse(message) {
         const waiter = fsWaiters.get(message.req);
         if (waiter) {
@@ -636,13 +653,21 @@ export function useRemoteSession(options = {}) {
         delete fsPending[message.req];
         state.fs.loading = Object.keys(fsPending).length > 0;
         if (!message.ok) {
+            // 上次的文件夹打不开了（被删、改名、换了盘）：回到第一个常用位置，不报错
+            if (kind === 'fs-list' && triedSavedDir && !state.fs.path && state.fs.roots[0]) {
+                triedSavedDir = '';
+                return browse('fs-list', { path: state.fs.roots[0].path });
+            }
             state.fs.error = typeof message.error === 'string' ? message.error.slice(0, 100) : '操作失败';
             return;
         }
         if (kind === 'fs-roots' && Array.isArray(message.roots)) {
             state.fs.roots = message.roots.slice(0, 40);
-            // 首次打开：进入第一个常用位置（通常是桌面）
-            if (!state.fs.path && state.fs.roots[0]) browse('fs-list', { path: state.fs.roots[0].path });
+            // 首次打开：进入上次打开的文件夹，没有就进第一个常用位置（通常是桌面）
+            if (!state.fs.path && state.fs.roots[0]) {
+                triedSavedDir = savedRemoteDir();
+                browse('fs-list', { path: triedSavedDir || state.fs.roots[0].path });
+            }
         }
         else if (kind === 'fs-list' && Array.isArray(message.entries)) {
             const append = message.offset > 0 && message.path === state.fs.path;
@@ -652,6 +677,8 @@ export function useRemoteSession(options = {}) {
             state.fs.total = Number(message.total) || 0;
             state.fs.more = Boolean(message.more);
             state.fs.entries = append ? [...state.fs.entries, ...message.entries] : message.entries;
+            triedSavedDir = '';
+            rememberRemoteDir(state.fs.path);
         } else if (kind === 'fs-mkdir' || kind === 'fs-rename') browse('fs-list', { path: state.fs.path });
         else if (kind === 'fs-trash') {
             const failed = Number(message.failed) || 0;
@@ -1256,7 +1283,7 @@ export function useRemoteSession(options = {}) {
                     if (target.path) incomingRetry.set(offer.id, { path: target.path, localDir, rel: offer.rel || '', replace: target.replace === true });
                     if (incomingRetry.size > 500) incomingRetry.delete(incomingRetry.keys().next().value);
                 }
-                return (options.createSink || downloadSink)({ ...offer, ...(localDir ? { localDir } : {}), ...(target?.replace ? { replace: true } : {}) });
+                return (options.createSink || downloadSink)({ ...offer, ...(localDir ? { localDir } : {}), ...(target?.replace ? { replace: true } : {}), ...(target?.conflict ? { conflict: target.conflict } : {}) });
             },
             onUpdate: (list) => (state.transfers = list)
         });
@@ -1919,10 +1946,12 @@ export function useRemoteSession(options = {}) {
             browse('fs-get', { path, tag });
         },
         hasLocalFiles: Boolean(options.localFiles),
+        /** 同名文件处理设置（插件主窗口设置；ask = 每次询问） */
+        conflictMode: () => options.conflictMode?.() || 'rename',
         canSaveFolders: Boolean(options.createSink), // 插件：整个文件夹可直接存到接收目录
         localFiles: options.localFiles || null,
         /** 双栏：把本机文件上传到对方当前打开的文件夹 */
-        fsUploadLocal(paths, toDir) {
+        fsUploadLocal(paths, toDir, conflicts = null) {
             const target = toDir || state.fs.path;
             if (!hub || state.mode !== 'full' || !target || !options.localFiles) return 0;
             if (!allowed('files')) return 0;
@@ -1930,7 +1959,8 @@ export function useRemoteSession(options = {}) {
             for (const path of paths) {
                 try {
                     const dir = target;
-                    sendRetryable(() => ({ ...options.localFiles.reader(path), dir }));
+                    const conflict = conflicts?.[path];
+                    sendRetryable(() => ({ ...options.localFiles.reader(path), dir, ...(conflict ? { conflict } : {}) }));
                     count += 1;
                 } catch (error) {
                     notice(error.message);
@@ -1940,13 +1970,24 @@ export function useRemoteSession(options = {}) {
             return count;
         },
         /** 双栏：把对方的文件下载到本机指定文件夹 */
-        fsDownloadTo(remotePath, localDir) {
+        fsDownloadTo(remotePath, localDir, conflict = '') {
             const tag = `dl${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-            downloadTargets.set(tag, { dir: localDir, path: remotePath });
+            downloadTargets.set(tag, { dir: localDir, path: remotePath, ...(conflict ? { conflict } : {}) });
             if (downloadTargets.size > 5000) downloadTargets.delete(downloadTargets.keys().next().value); // 对方逐个串行发：批量下载几百个文件时，排在后面的标签不能提前被删（否则存错目录）
             browse('fs-get', { path: remotePath, tag });
         },
         fsMkdir: (path, name) => allowed('files') && browse('fs-mkdir', { path, name }),
+        /** 同步浏览：对方的文件夹是否存在（能打开） */
+        async fsExists(path) {
+            try {
+                await browseAsk('fs-list', { path, offset: 0 });
+                return true;
+            } catch {
+                return false;
+            }
+        },
+        /** 同步浏览：在对方新建文件夹并等结果 */
+        fsMkdirAsk: (path, name) => (allowed('files') ? browseAsk('fs-mkdir', { path, name }) : Promise.reject(new Error('对方没有允许修改文件'))),
         fsRename: (path, name, next) => allowed('files') && browse('fs-rename', { path, name, next }),
         fsTrash: (path, names) => allowed('files') && browse('fs-trash', { path, names: names.slice(0, 200) }),
         downloadFolder,

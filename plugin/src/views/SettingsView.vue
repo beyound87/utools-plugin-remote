@@ -845,9 +845,9 @@ const hoursText = computed(() => {
                     <p class="hint">{{ tr('远程时对方发来的文件、你在远程窗口里收到的文件都保存在这里。') }}</p>
                     <div class="sub-title">{{ tr('收到同名文件时') }}</div>
                     <div class="seg">
-                        <button v-for="m in [['rename', tr('自动改名（推荐）')], ['overwrite', tr('覆盖')], ['skip', tr('跳过')]]" :key="m[0]" :class="{ on: settings.fileConflict === m[0] }" @click="settings.fileConflict = m[0]">{{ tr(m[1]) }}</button>
+                        <button v-for="m in [['ask', tr('每次询问（推荐）')], ['rename', tr('自动改名')], ['overwrite', tr('覆盖')], ['skip', tr('跳过')]]" :key="m[0]" :class="{ on: settings.fileConflict === m[0] }" @click="settings.fileConflict = m[0]">{{ tr(m[1]) }}</button>
                     </div>
-                    <p class="hint">{{ settings.fileConflict === 'overwrite' ? tr('同名文件会被直接替换，请谨慎使用（程序和脚本文件出于安全考虑不会被替换，会自动改名保存）。') : settings.fileConflict === 'skip' ? tr('已有同名文件时不接收，对方会看到“已跳过”。') : tr('同名时自动加序号保存，不会覆盖原文件。') }}{{ tr('断点续传中的文件不受影响。') }}</p>
+                    <p class="hint">{{ settings.fileConflict === 'ask' ? tr('在文件传输里上传、下载遇到同名文件时弹窗让你选：覆盖、保留两者或跳过；对方主动发来的文件按自动改名保存。') : settings.fileConflict === 'overwrite' ? tr('同名文件会被直接替换，请谨慎使用（程序和脚本文件出于安全考虑不会被替换，会自动改名保存）。') : settings.fileConflict === 'skip' ? tr('已有同名文件时不接收，对方会看到“已跳过”。') : tr('同名时自动加序号保存，不会覆盖原文件。') }}{{ tr('断点续传中的文件不受影响。') }}</p>
                 </div>
                 <div v-if="services?.recordings" class="group">
                     <div class="title">{{ tr('录像') }} <span class="hint">{{ tr('自己录的远程画面、被远程时自动录的') }}</span><span class="grow"></span><button class="btn soft sm" @click="loadRecs">{{ tr('刷新') }}</button></div>

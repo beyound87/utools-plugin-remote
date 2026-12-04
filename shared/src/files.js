@@ -141,6 +141,7 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
             key: typeof source.key === 'string' && source.key.length <= 80 ? source.key : undefined, // 续传标识（同一文件再次发送时可从断点继续）
             tag: typeof source.tag === 'string' && /^[\w-]{1,32}$/.test(source.tag) ? source.tag : undefined, // 请求标签（双栏下载）
             mtime: Number.isSafeInteger(source.mtime) && source.mtime > 0 ? source.mtime : undefined, // 源文件修改时间（同步用）
+            conflict: ['overwrite', 'rename', 'skip'].includes(source.conflict) ? source.conflict : undefined, // 同名文件：发送前已让用户选好（覆盖 / 改名 / 跳过）
             settled: false,
             view: { id, dir: 'out', ...(source.purpose === 'print' ? { print: true } : {}), name: safeFileName(source.name), rel: safeRelPath(source.rel), size: source.size, done: 0, state: 'queued', error: '', ...(typeof source.tag === 'string' && /^[\w-]{1,32}$/.test(source.tag) ? { tag: source.tag } : {}) }
         };
@@ -205,7 +206,7 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
     async function sendOne(t) {
         update(t, { state: 'waiting' });
         const accepted = waitAnswer(t, ACCEPT_TIMEOUT_MS, { ok: false, reason: 'timeout' });
-        sendControl({ type: 'file-offer', id: t.id, name: t.view.name, size: t.view.size, ...(t.purpose ? { purpose: t.purpose } : {}), ...(t.dir ? { dir: t.dir } : {}), ...(t.rel ? { rel: t.rel } : {}), ...(t.key ? { key: t.key } : {}), ...(t.tag ? { tag: t.tag } : {}), ...(t.mtime ? { mtime: t.mtime } : {}) });
+        sendControl({ type: 'file-offer', id: t.id, name: t.view.name, size: t.view.size, ...(t.purpose ? { purpose: t.purpose } : {}), ...(t.dir ? { dir: t.dir } : {}), ...(t.rel ? { rel: t.rel } : {}), ...(t.key ? { key: t.key } : {}), ...(t.tag ? { tag: t.tag } : {}), ...(t.mtime ? { mtime: t.mtime } : {}), ...(t.conflict ? { conflict: t.conflict } : {}) });
         const answer = await accepted;
         t.onAnswer = null;
         if (t.settled) return;
@@ -265,7 +266,8 @@ export function createFileHub({ sendControl, channel, openSink, onUpdate, highWa
             const dir = typeof message.dir === 'string' && message.dir.length <= 1000 ? message.dir : undefined;
             const tag = typeof message.tag === 'string' && /^[\w-]{1,32}$/.test(message.tag) ? message.tag : undefined;
             const mtime = Number.isSafeInteger(message.mtime) && message.mtime > 0 ? message.mtime : undefined;
-            sink = await openSink({ id, name: t.view.name, size, purpose, dir, rel, key, tag, mtime });
+            const conflict = ['overwrite', 'rename', 'skip'].includes(message.conflict) ? message.conflict : undefined;
+            sink = await openSink({ id, name: t.view.name, size, purpose, dir, rel, key, tag, mtime, conflict });
         } catch (error) {
             sink = null;
             t.view.error = error.message;

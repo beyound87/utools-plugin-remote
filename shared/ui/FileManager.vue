@@ -35,6 +35,7 @@ const lfs = ref({ path: '', parent: '', sep: '\\', roots: [], entries: [], error
 const localSel = ref([]);
 const remoteSel = ref([]);
 const lf = () => props.remote.localFiles;
+const LOCAL_DIR_KEY = 'uremote.fmdir.local';
 function localList(path) {
     try {
         const r = lf().list(path, 0);
@@ -46,6 +47,12 @@ function localList(path) {
             entries = entries.concat(next);
         }
         lfs.value = { ...lfs.value, path: r.path, parent: r.parent, sep: r.sep, entries, total: r.total, more: false, error: '' };
+        try {
+            localStorage.setItem(LOCAL_DIR_KEY, r.path); // 下次打开文件传输直接回到这里
+        } catch {
+            /* 本地存储不可用 */
+        }
+        return true;
     } catch (error) {
         lfs.value = { ...lfs.value, error: /EACCES|EPERM/.test(error.message) ? '没有权限访问这个文件夹' : /ENOENT/.test(error.message) ? '文件夹不存在' : error.message };
     }
@@ -61,12 +68,152 @@ onMounted(() => {
         try {
             const roots = lf().roots();
             lfs.value = { ...lfs.value, roots };
-            if (roots[0]) localList(roots[0].path);
+            let saved = '';
+            try {
+                saved = localStorage.getItem(LOCAL_DIR_KEY) || '';
+            } catch {
+                /* 本地存储不可用 */
+            }
+            // 上次打开的文件夹优先；打不开（被删、U 盘拔了）就回到第一个常用位置
+            if (!(saved && localList(saved)) && roots[0]) localList(roots[0].path);
         } catch {
             /* 忽略 */
         }
     }
 });
+
+// ---------- 同名文件确认（设置为“每次询问”时）：覆盖 / 保留两者 / 跳过 / 取消，可勾选“后面的同名文件都这样” ----------
+const conflictAsk = ref(null); // { name, mine, theirs, resolve }
+const conflictAll = ref(false);
+function answerConflict(choice) {
+    const a = conflictAsk.value;
+    conflictAsk.value = null;
+    a?.resolve(choice);
+}
+/** 逐个确认要传的文件里与目标文件夹同名的；返回 名字 → 处理方式，取消返回 null */
+async function confirmConflicts(items, targetEntries) {
+    const out = new Map();
+    if (props.remote.conflictMode?.() !== 'ask') return out;
+    const existing = new Map((targetEntries || []).filter((e) => !e.dir).map((e) => [e.name.toLowerCase(), e]));
+    let all = '';
+    conflictAll.value = false;
+    for (const item of items) {
+        const theirs = existing.get(item.name.toLowerCase());
+        if (!theirs) continue;
+        const choice = all || (await new Promise((resolve) => (conflictAsk.value = { name: item.name, mine: item, theirs, resolve })));
+        if (choice === 'cancel') return null;
+        if (conflictAll.value) all = choice;
+        out.set(item.name, choice);
+    }
+    return out;
+}
+// 弹出时 Esc 取消、回车覆盖（键盘留在本机，不发给对方）
+function onAskKey(event) {
+    if (!conflictAsk.value) return;
+    if (event.key === 'Escape') answerConflict('cancel');
+    else if (event.key === 'Enter') answerConflict('overwrite');
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+}
+watch(conflictAsk, (open) => (open ? window.addEventListener('keydown', onAskKey, true) : window.removeEventListener('keydown', onAskKey, true)));
+onBeforeUnmount(() => {
+    window.removeEventListener('keydown', onAskKey, true);
+    answerConflict('cancel');
+});
+const fmtTime = (ms) => (ms ? new Date(ms).toLocaleString() : '');
+
+// ---------- 同步浏览（参考 FileZilla）：两边以当前文件夹为起点，一边进入子文件夹，另一边跟着进入同名的；对方没有就问要不要新建 ----------
+const syncBrowse = ref(null); // { local, remote } 开启时两边的起点
+const askBox = ref(null); // { text, okText, resolve }
+const askYes = (text, okText) => new Promise((resolve) => (askBox.value = { text, okText, resolve }));
+function answerAsk(ok) {
+    const a = askBox.value;
+    askBox.value = null;
+    a?.resolve(ok);
+}
+watch(askBox, (open) => {
+    if (!open) return;
+    const key = (event) => {
+        if (!askBox.value) return window.removeEventListener('keydown', key, true);
+        if (event.key === 'Escape') answerAsk(false);
+        else if (event.key === 'Enter') answerAsk(true);
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
+    };
+    window.addEventListener('keydown', key, true);
+});
+function toggleSyncBrowse() {
+    if (syncBrowse.value) {
+        syncBrowse.value = null;
+        return props.remote.notify('已关闭同步浏览', 2500);
+    }
+    if (!lfs.value.path || !fs.value.path) return props.remote.notify('请先在两边各打开一个文件夹');
+    syncBrowse.value = { local: lfs.value.path, remote: fs.value.path };
+    props.remote.notify('已开启同步浏览：一边进入子文件夹，另一边会跟着进入同名的文件夹', 4000);
+}
+/** path 相对起点 base 的各级子文件夹名；不在起点之下返回 null（Windows 路径不分大小写） */
+function relParts(base, path, sep) {
+    const norm = (p) => String(p || '').replace(/[\\/]+$/, '');
+    const b = norm(base);
+    const p = norm(path);
+    const same = (x, y) => (sep === '\\' ? x.toLowerCase() === y.toLowerCase() : x === y);
+    if (same(p, b)) return [];
+    const prefix = b + sep;
+    if (p.length <= prefix.length || !same(p.slice(0, prefix.length), prefix)) return null;
+    return p.slice(prefix.length).split(/[\\/]+/).filter(Boolean);
+}
+const joinParts = (base, parts, sep) => parts.reduce((acc, part) => join(acc, part, sep), String(base).replace(/[\\/]+$/, '') || base);
+function leaveSync() {
+    syncBrowse.value = null;
+    props.remote.notify('已离开同步的起点文件夹，同步浏览已关闭', 3500);
+}
+async function onLocalNavigate(path) {
+    if (!localList(path) || !syncBrowse.value) return;
+    const base = syncBrowse.value;
+    const parts = relParts(base.local, lfs.value.path, lfs.value.sep);
+    if (!parts) return leaveSync();
+    const target = joinParts(base.remote, parts, fs.value.sep);
+    if (await props.remote.fsExists(target)) return props.remote.fsList(target);
+    if (!(await askYes(tr('对方没有这个文件夹：') + target, tr('在对方新建')))) return leaveSync();
+    try {
+        let cur = String(base.remote).replace(/[\\/]+$/, '') || base.remote;
+        for (const part of parts) {
+            const next = join(cur, part, fs.value.sep);
+            if (!(await props.remote.fsExists(next))) await props.remote.fsMkdirAsk(cur, part);
+            cur = next;
+        }
+        props.remote.fsList(target);
+    } catch (error) {
+        props.remote.notify(error.message || '新建文件夹失败');
+    }
+}
+async function onRemoteNavigate(path) {
+    props.remote.fsList(path);
+    if (!syncBrowse.value) return;
+    const base = syncBrowse.value;
+    const parts = relParts(base.remote, path, fs.value.sep);
+    if (!parts) return leaveSync();
+    const target = joinParts(base.local, parts, lfs.value.sep);
+    if (localList(target)) return;
+    if (!(await askYes(tr('本机没有这个文件夹：') + target, tr('在本机新建')))) return leaveSync();
+    try {
+        let cur = String(base.local).replace(/[\\/]+$/, '') || base.local;
+        for (const part of parts) {
+            const next = join(cur, part, lfs.value.sep);
+            try {
+                lf().list(next, 0);
+            } catch {
+                await lf().mkdir(cur, part);
+            }
+            cur = next;
+        }
+        localList(target);
+    } catch (error) {
+        props.remote.notify(error.message || '新建文件夹失败');
+    }
+}
 
 // ---------- 传输 ----------
 const entryOf = (list, name) => (list || []).find((e) => e.name === name);
@@ -75,26 +222,38 @@ async function upload(names = localSel.value) {
     if (!dest) return props.remote.notify('请先在右侧打开要上传到的文件夹');
     const files = [];
     const picked = names.map((name) => ({ item: entryOf(lfs.value.entries, name), path: localPath(name) })); // 开始时定下：上传期间切换目录也不影响
+    const choices = await confirmConflicts(picked.filter((p) => p.item && !p.item.dir).map((p) => p.item), dest === fs.value.path ? fs.value.entries : []);
+    if (!choices) return; // 取消
+    const conflicts = {};
     for (const { item, path } of picked) {
         if (!item) continue;
         if (item.dir) await props.remote.uploadFolder(path, dest);
-        else files.push(path);
+        else {
+            const c = choices.get(item.name);
+            if (c === 'skip') continue;
+            if (c) conflicts[path] = c;
+            files.push(path);
+        }
     }
-    if (files.length) props.remote.fsUploadLocal(files, dest);
+    if (files.length) props.remote.fsUploadLocal(files, dest, conflicts);
     localSel.value = [];
 }
 async function download(names = remoteSel.value) {
     if (props.dual && !lfs.value.path) return props.remote.notify('请先在左侧打开要保存到的本机文件夹');
     const localDir = lfs.value.path;
     const picked = names.map((name) => ({ item: entryOf(fs.value.entries, name), path: remotePath(name) })); // 开始时定下：下载期间切换目录也不影响
+    const choices = props.dual ? await confirmConflicts(picked.filter((p) => p.item && !p.item.dir).map((p) => p.item), localDir === lfs.value.path ? lfs.value.entries : []) : new Map();
+    if (!choices) return; // 取消
     for (const { item, path } of picked) {
         if (!item) continue;
+        const choice = choices.get(item.name);
+        if (choice === 'skip') continue;
         if (!props.dual) {
             if (item.dir && props.remote.canSaveFolders) await props.remote.downloadFolder(path, ''); // 存到文件接收目录
             else if (item.dir) props.remote.notify('网页版暂不支持下载整个文件夹，请进入文件夹选择文件');
             else props.remote.fsGet(path);
         } else if (item.dir) await props.remote.downloadFolder(path, localDir);
-        else props.remote.fsDownloadTo(path, localDir);
+        else props.remote.fsDownloadTo(path, localDir, choice || '');
     }
     remoteSel.value = [];
 }
@@ -188,6 +347,7 @@ const canRetry = (t) => ['failed', 'canceled', 'paused'].includes(t.state) && pr
             <span class="grow"></span>
             <span v-if="routeLabel" class="fm-route" :class="state.stats?.route" :title="state.stats?.route === 'relay' ? tr('经服务器中继，速度受中继带宽限制') : tr('点对点直连，速度取决于双方网络')">{{ tr(routeLabel) }}</span>
             <i v-if="lock('fileManager')" class="tier">{{ tr(lock('fileManager')) }}</i>
+            <button v-if="dual" class="btn soft sm" :class="{ 'sync-on': syncBrowse }" :title="tr('同步浏览：以两边当前的文件夹为起点，一边进入子文件夹，另一边跟着进入同名的；对方没有时会问你要不要新建')" @click="toggleSyncBrowse">{{ syncBrowse ? tr('同步浏览：开') : tr('同步浏览') }}</button>
             <button v-if="remote.printFiles" class="btn soft sm" :title="tr('选择文件，直接用对方电脑的默认打印机打印（支持 PDF、文本和图片；Office 文档请先另存为 PDF）')" @click="printInput?.click()">{{ tr('远程打印') }}</button>
             <input ref="printInput" type="file" multiple hidden :accept="PRINT_ACCEPT" @change="onPrintPicked" />
             <button v-if="popped" class="btn soft sm" :title="tr('停靠回远程窗口右侧，与画面并排')" @click="emit('dock')">{{ tr('停靠到远程窗口') }}</button>
@@ -203,7 +363,7 @@ const canRetry = (t) => ['failed', 'canceled', 'paused'].includes(t.state) && pr
                 kind="local"
                 :title="tr('本机')"
                 :data="lfs"
-                @navigate="localList"
+                @navigate="onLocalNavigate"
                 @refresh="localList(lfs.path)"
                 @mkdir="localMkdir"
                 @rename="localRename"
@@ -236,7 +396,7 @@ const canRetry = (t) => ['failed', 'canceled', 'paused'].includes(t.state) && pr
                 :title="tr('对方电脑')"
                 :data="fs"
                 accept-os-files
-                @navigate="(p) => remote.fsList(p)"
+                @navigate="onRemoteNavigate"
                 @refresh="remote.fsList(fs.path)"
                 @more="remote.fsList(fs.path, fs.entries.length)"
                 @mkdir="(name) => remote.fsMkdir(fs.path, name)"
@@ -284,10 +444,45 @@ const canRetry = (t) => ['failed', 'canceled', 'paused'].includes(t.state) && pr
                 <div v-if="transfers.length > SHOW_MAX" class="q-more hint">{{ tr('另有') }} {{ transfers.length - SHOW_MAX }} {{ tr('条没有逐条显示（进度统计和“全部重试”都包含它们）') }}</div>
             </div>
         </section>
+        <div v-if="askBox" class="fm-ask">
+            <div class="fm-ask-card" role="dialog">
+                <b>{{ tr('同步浏览') }}</b>
+                <p class="fm-ask-path">{{ askBox.text }}</p>
+                <div class="fm-ask-btns">
+                    <button class="btn primary sm" @click="answerAsk(true)">{{ askBox.okText }}</button>
+                    <button class="btn soft sm" @click="answerAsk(false)">{{ tr('不新建，关闭同步浏览') }}</button>
+                </div>
+            </div>
+        </div>
+        <div v-if="conflictAsk" class="fm-ask">
+            <div class="fm-ask-card" role="dialog">
+                <b>{{ tr('目标文件夹里已有同名文件') }}</b>
+                <p class="ellipsis" :title="conflictAsk.name">{{ conflictAsk.name }}</p>
+                <div class="fm-ask-cmp">
+                    <span>{{ tr('要传的') }}</span><span>{{ formatBytes(conflictAsk.mine.size || 0) }}</span><span>{{ fmtTime(conflictAsk.mine.mtime) }}</span>
+                    <span>{{ tr('已有的') }}</span><span>{{ formatBytes(conflictAsk.theirs.size || 0) }}</span><span>{{ fmtTime(conflictAsk.theirs.mtime) }}</span>
+                </div>
+                <label class="fm-ask-all"><input v-model="conflictAll" type="checkbox" /> {{ tr('后面的同名文件都这样处理') }}</label>
+                <div class="fm-ask-btns">
+                    <button class="btn primary sm" @click="answerConflict('overwrite')">{{ tr('覆盖') }}</button>
+                    <button class="btn soft sm" @click="answerConflict('rename')">{{ tr('保留两者') }}</button>
+                    <button class="btn soft sm" @click="answerConflict('skip')">{{ tr('跳过') }}</button>
+                    <button class="btn soft sm" @click="answerConflict('cancel')">{{ tr('取消') }}</button>
+                </div>
+            </div>
+        </div>
     </div>
 </template>
 
 <style scoped>
+.fm-ask { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.35); }
+.fm-ask-card { width: min(380px, 92%); display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); font-size: 13px; }
+.fm-ask-card p { margin: 0; font-weight: 600; }
+.fm-ask-cmp { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 12px; color: var(--text-2); font-size: 12px; }
+.fm-ask-path { word-break: break-all; font-weight: 400 !important; font-family: var(--mono); font-size: 12px; }
+.sync-on { background: var(--accent) !important; color: var(--on-accent) !important; }
+.fm-ask-all { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; }
+.fm-ask-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .q-item.dragout { cursor: grab; }
 .q-item.hot { background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .q-more { padding: 8px 12px; text-align: center; }

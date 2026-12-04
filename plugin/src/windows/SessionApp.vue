@@ -25,10 +25,10 @@ let fileConflict = 'rename'; // 同名文件处理（主窗口设置）
 const clipboardSync = ref(true);
 
 /** 对方发来的文件写入接收目录（主窗口设置） */
-function createSink({ name, size, rel, key, localDir, tag, mtime, replace }) {
+function createSink({ name, size, rel, key, localDir, tag, mtime, replace, conflict }) {
     if (!child?.files || !receiveDir) return null;
     // 双栏下载：存到左栏打开的本机文件夹；其他情况存到接收目录。文件夹同步替换同名文件
-    const { token, offset } = child.files.openSink(localDir || receiveDir, name, size, rel, key, Boolean(localDir && replace), mtime || 0, fileConflict);
+    const { token, offset } = child.files.openSink(localDir || receiveDir, name, size, rel, key, Boolean(localDir && replace), mtime || 0, ['overwrite', 'rename', 'skip'].includes(conflict) ? conflict : fileConflict === 'ask' ? 'rename' : fileConflict); // ask：文件管理里已逐个问过，其余（对方主动发来的）按改名
     return {
         write: (data) => child.files.write(token, data),
         finish: () => ({ path: child.files.finish(token) }),
@@ -41,6 +41,7 @@ function createSink({ name, size, rel, key, localDir, tag, mtime, replace }) {
 const sessionOptions = {
     tier: 'free',
     netSignature: child?.netSignature ? () => child.netSignature() : null, // 本机换了网络（如回到局域网）：立即重新找线路
+    conflictMode: () => fileConflict,
     // 本机文件（双栏文件管理）
     localFiles: child?.browse
         ? {
@@ -215,7 +216,7 @@ onMounted(() => {
         style.value = applied.style;
         title.value = init.title || '';
         receiveDir = typeof init.receiveDir === 'string' ? init.receiveDir : '';
-        fileConflict = ['rename', 'overwrite', 'skip'].includes(init.fileConflict) ? init.fileConflict : 'rename';
+        fileConflict = ['ask', 'rename', 'overwrite', 'skip'].includes(init.fileConflict) ? init.fileConflict : 'ask';
         initPassword = typeof init.password === 'string' ? init.password : '';
         savePasswords = init.savePasswords === true;
         lockOnEnd = init.lockOnEnd === true;

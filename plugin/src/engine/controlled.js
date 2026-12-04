@@ -1112,16 +1112,16 @@ function handleBrowse(entry, message) {
         if (message.type === 'fs-list') {
             const result = svc.browse.list(message.path, Number.isInteger(message.offset) ? message.offset : 0);
             let entries = result.entries;
-            // 文件名很长时一页可能超过消息上限：逐步减半
-            while (entries.length) {
+            // 文件名很长时一页可能超过消息上限：逐步减半（空文件夹直接回复：以前空文件夹会被误报“文件夹内容过多”）
+            for (;;) {
                 const data = { ok: true, ...result, entries, more: result.offset + entries.length < result.total };
                 try {
                     return reply(data);
                 } catch {
+                    if (!entries.length) return reply({ ok: false, error: '文件夹内容过多' });
                     entries = entries.slice(0, Math.floor(entries.length / 2));
                 }
             }
-            return reply({ ok: false, error: '文件夹内容过多' });
         }
     } catch (error) {
         const text = /EACCES|EPERM/.test(error.code || error.message) ? '没有权限访问' : /ENOENT/.test(error.code || error.message) ? '路径不存在' : /EEXIST/.test(error.code || error.message) ? '已存在同名文件夹' : error.message || '操作失败';
@@ -1256,7 +1256,7 @@ function createSessionFiles(entry) {
         sendControl: (message) => entry.session.sendControl(message),
         channel: () => entry.session.fileChannel(),
         // 控制端发来的文件：仅完全控制模式接收，写入接收目录；剪贴板图片直接写入剪贴板
-        openSink: ({ name, size, purpose, dir, rel, key, tag, mtime }) => {
+        openSink: ({ name, size, purpose, dir, rel, key, tag, mtime, conflict }) => {
             if (entry.session.mode !== 'full') return null;
             if (controlled.paused) throw new Error('对方暂停了你的操作，暂时不能发送文件');
             if (purpose === 'clipboard') return entryPerms(entry).clipboard ? clipboardImageSink(size) : null;
@@ -1271,7 +1271,8 @@ function createSessionFiles(entry) {
             // 文件夹同步（标签 sync-…）：替换同名文件，需对方有同步权益
             // 只在对方允许浏览、明确指定了文件夹时才替换；发到接收目录的一律按本机的“同名文件”设置（跳过 / 改名不覆盖）
             const replace = Boolean(dir) && typeof tag === 'string' && tag.startsWith('sync-') && tierHas(effectiveTier(entry), 'folderSync');
-            const { token, offset } = svc.files.openSink(target, name, size, rel, key, replace, mtime || 0, settings.fileConflict);
+            const policy = dir && conflict ? conflict : settings.fileConflict; // 走到这里且有 dir 说明对方有浏览权限（上面已检查）
+            const { token, offset } = svc.files.openSink(target, name, size, rel, key, replace, mtime || 0, policy);
             return {
                 write: (data) => svc.files.write(token, data),
                 finish: () => ({ path: svc.files.finish(token) }),
