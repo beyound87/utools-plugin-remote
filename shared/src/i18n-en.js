@@ -2035,5 +2035,10 @@ export default {
     '已接收 · {a}（断点续传）': 'Received · {a} (resumed)',
     '约 {n} 分钟': 'about {n} min',
     '约 {n} 秒': 'about {n} s',
-    '这个功能暂未开放': 'This feature is not available yet'
+    '这个功能暂未开放': 'This feature is not available yet',
+    '请求对方允许': 'Request access',
+    '请输入对方密码；不填直接点连接，会请对方在电脑上点“允许”': 'Enter the password; or leave it empty and click Connect to ask them to click "Allow"',
+    '复制失败，请手动选择设备码复制': 'Copy failed, please select the code and copy it manually',
+    '{n} 秒后自动拒绝': 'auto-deny in {n}s',
+    '（Esc 拒绝）': ' (Esc to deny)'
 };

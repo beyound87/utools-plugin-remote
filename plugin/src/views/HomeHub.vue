@@ -92,7 +92,10 @@ function enterSoon() {
     setTimeout(() => {
         const d = current.value;
         // 没记密码、不是免密的设备：先停在详情里输入密码（不填再点连接才发“请求控制”），不直接打扰对方
-        if (d && !mineKeyless(d) && !savedPassword(d.code) && !password.value) return nextTick(() => heroPwd.value?.focus());
+        if (d && !mineKeyless(d) && !savedPassword(d.code) && !password.value) {
+            showToast('请输入对方密码；不填直接点连接，会请对方在电脑上点“允许”');
+            return nextTick(() => heroPwd.value?.focus());
+        }
         enter();
     }, 0);
 }
@@ -215,8 +218,9 @@ function toggleFav() {
 }
 function copyTarget() {
     h.form.code = h.formatDeviceCode(current.value.code);
-    navigator.clipboard?.writeText(current.value.code).catch(() => {});
-    showToast('已复制设备码');
+    Promise.resolve(navigator.clipboard?.writeText(current.value.code))
+        .then(() => showToast('已复制设备码'))
+        .catch(() => showToast('复制失败，请手动选择设备码复制', 'error'));
 }
 const lastText = (ms) => (ms ? new Date(ms).toLocaleString() : '');
 /** 累计远程：次数 · 时长 · 流量（中继占比） */
@@ -314,7 +318,7 @@ function statsText(s) {
                         <div class="card-h">{{ tr('控制别人的电脑') }} <span class="hint">{{ tr('可直接粘贴对方发来的整段信息') }}</span></div>
                         <input v-model="h.form.code" class="input code-input" :placeholder="tr('对方设备码（或局域网 IP）')" maxlength="15" inputmode="numeric" @keydown.enter="$refs.pwd.focus()" @paste="h.pasteCredentials" />
                         <PasswordInput ref="pwd" v-model="h.form.password" class="input" :placeholder="tr('对方密码（不填则请求对方允许）')" style="margin-top: 10px" @keydown.enter="h.connect()" @paste="h.pasteCredentials" />
-                        <button class="btn primary lg block" style="margin-top: 12px" @click="h.connect()">{{ tr('远程控制') }}</button>
+                        <button class="btn primary lg block" style="margin-top: 12px" @click="h.connect()">{{ h.form.password.trim() || !h.form.code.trim() ? tr('远程控制') : tr('请求对方允许') }}</button>
                     </section>
                 </div>
                 <section class="devs">

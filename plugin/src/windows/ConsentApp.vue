@@ -56,7 +56,7 @@ onBeforeUnmount(() => clearInterval(timer));
 </script>
 
 <template>
-    <main class="consent" :data-style="style">
+    <main class="consent" :data-style="style" tabindex="-1" @keydown.esc.prevent="answer('deny')">
         <header>
             <span class="mark" :aria-label="style === 'focus' ? tr('求助') : tr('远程')"><Icon :name="style === 'focus' ? 'hand' : 'monitor'" size="20" /></span>
             <div class="grow">
@@ -78,7 +78,7 @@ onBeforeUnmount(() => clearInterval(timer));
             <label v-if="who && !request" class="trust" :class="{ dim: perms.input === false }"><input v-model="trust" type="checkbox" :disabled="perms.input === false" /> {{ tr('信任这台设备，以后用密码连接时不再询问') }}</label>
         </div>
         <div class="actions">
-            <button class="btn" autofocus @click="answer('deny')">{{ text.deny }} {{ left }}s</button>
+            <button class="btn" autofocus :title="tr('{n} 秒后自动拒绝', { n: left }) + tr('（Esc 拒绝）')" @click="answer('deny')">{{ text.deny }} {{ left }}s</button>
             <span class="grow"></span>
             <button class="btn" :disabled="!armed" @click="answer('view')">{{ text.view }}</button>
             <button class="btn primary" :disabled="!armed" @click="answer('full')">{{ perms.input === false ? tr('允许（仅查看）') : text.full }}</button>
