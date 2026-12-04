@@ -179,7 +179,8 @@ const WINDOW_PAGES = {
     bar: { file: 'bar.html', title: 'uRemote' },
     annotate: { file: 'annotate.html', title: 'uRemote 标注' },
     wall: { file: 'wall.html', title: 'uRemote 屏幕墙' },
-    sharebar: { file: 'sharebar.html', title: 'uRemote 键鼠共享' }
+    sharebar: { file: 'sharebar.html', title: 'uRemote 键鼠共享' },
+    appwin: { file: 'appwin.html', title: 'uRemote' } // 超级桌面的程序窗口
 };
 const windows = new Map();
 // 预热的远程窗口（隐藏、已加载好页面）：点连接时直接拿来用，省去建窗口、加载页面的时间；2 分钟没用上就关掉，不常驻内存
@@ -265,7 +266,7 @@ function alive(win) {
 }
 
 const services = {
-    version: '0.5.65',
+    version: '0.5.66',
     /** 本机网卡地址指纹：换了网络时会变（远程期间据此通知控制端重新找线路） */
     netSignature() {
         const list = [];

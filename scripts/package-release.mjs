@@ -16,7 +16,7 @@ const manifest = JSON.parse(readFileSync(join(dist, 'plugin.json'), 'utf8'));
 const problems = [];
 if (manifest.version !== pkg.version) problems.push(`plugin.json 版本 ${manifest.version} 与 package.json ${pkg.version} 不一致`);
 
-const REQUIRED = ['plugin.json', 'index.html', 'session.html', 'consent.html', 'bar.html', 'annotate.html', 'wall.html', 'sharebar.html', 'logo.png', 'preload.js', 'window-preload.js', 'file-io.cjs', 'lan.cjs', 'native/win-host.cjs', 'native/uremote-native.cs', 'native/posix-host.cjs', 'native/linux-input.py', 'native/macos-input.js', 'fs-browse.cjs', 'upnp.cjs', 'ops.cjs', 'tcp.cjs', 'lan-signal.cjs', 'mcp-server.cjs'];
+const REQUIRED = ['plugin.json', 'index.html', 'session.html', 'consent.html', 'bar.html', 'annotate.html', 'wall.html', 'sharebar.html', 'appwin.html', 'logo.png', 'preload.js', 'window-preload.js', 'file-io.cjs', 'lan.cjs', 'native/win-host.cjs', 'native/uremote-native.cs', 'native/posix-host.cjs', 'native/linux-input.py', 'native/macos-input.js', 'fs-browse.cjs', 'upnp.cjs', 'ops.cjs', 'tcp.cjs', 'lan-signal.cjs', 'mcp-server.cjs'];
 for (const file of REQUIRED) if (!existsSync(join(dist, file))) problems.push(`缺少文件：${file}`);
 
 function walk(dir) {

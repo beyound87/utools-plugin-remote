@@ -330,6 +330,39 @@ export function useHome() {
         showToast('已更换临时密码');
     }
 
+    /**
+     * 超级桌面的程序窗口：uTools 窗口不能 window.open，由主窗口用 uTools 接口创建，
+     * 远程窗口与它之间的消息（本机回环画面的协商、键鼠操作）经这里转发
+     */
+    const appWinIds = new Map(); // "远程窗口编号|key" → 程序窗口编号
+    function openAppWin(sessionId, d) {
+        const key = typeof d?.key === 'string' && /^[a-z0-9-]{4,40}$/.test(d.key) ? d.key : '';
+        if (!key || appWinIds.has(`${sessionId}|${key}`) || appWinIds.size >= 12) return;
+        const size = (v, min, max) => Math.min(max, Math.max(min, Math.round(Number(v) || 0)));
+        const title = String(d.title || 'uRemote').slice(0, 200);
+        let winId = null;
+        try {
+            winId = svc.windows.open('appwin', { width: size(d.width, 320, 3840), height: size(d.height, 200, 2160), minWidth: 240, minHeight: 160, center: true, backgroundColor: '#000000', title }, { title, rect: d.rect, cfg: d.cfg }, (msg) => {
+                if (msg.type === 'app') svc.windows.send(sessionId, { type: 'appwin-msg', key, m: msg.data });
+                else if (msg.type === 'closed') {
+                    appWinIds.delete(`${sessionId}|${key}`);
+                    svc.windows.close?.(winId);
+                    svc.windows.send(sessionId, { type: 'appwin-closed', key });
+                }
+            });
+        } catch (error) {
+            svc.windows.send(sessionId, { type: 'appwin-closed', key, error: error.message });
+            return;
+        }
+        appWinIds.set(`${sessionId}|${key}`, winId);
+    }
+    function closeAppWin(sessionId, key) {
+        const winId = appWinIds.get(`${sessionId}|${key}`);
+        if (!winId) return;
+        appWinIds.delete(`${sessionId}|${key}`);
+        svc.windows.close?.(winId);
+    }
+
     /** extra.panel：连上后直接打开的面板（fm 文件传输 / shell 终端 / tunnel 端口映射） */
     function connect(code = form.code, password = form.password, name = '', extra = {}) {
         if (form.pendingExtra && !Object.keys(extra).length && normalizeDeviceCode(code) === form.pendingExtra.code) extra = form.pendingExtra;
@@ -414,6 +447,13 @@ export function useHome() {
                         if (typeof message.data === 'string' && sessions.list.some((s) => s.id === message.data)) svc.windows.focus(message.data);
                     } else if (message.type === 'mcp-result') {
                         onMcpResult(message.data);
+                    } else if (message.type === 'appwin-open') {
+                        openAppWin(id, message.data);
+                    } else if (message.type === 'appwin-msg') {
+                        const w = appWinIds.get(`${id}|${message.data?.key}`);
+                        if (w) svc.windows.send(w, message.data.m);
+                    } else if (message.type === 'appwin-close') {
+                        closeAppWin(id, message.data?.key);
                     } else if (message.type === 'fit') {
                         if (message.data && Number.isFinite(message.data.w) && Number.isFinite(message.data.h)) svc.windows.fit?.(id, Math.round(message.data.w), Math.round(message.data.h));
                     } else if (message.type === 'ai') {
@@ -441,6 +481,7 @@ export function useHome() {
                     } else if (message.type === 'reveal') {
                         revealFile(typeof message.data === 'string' ? message.data : '');
                     } else if (message.type === 'closed') {
+                        for (const k of [...appWinIds.keys()]) if (k.startsWith(`${id}|`)) closeAppWin(id, k.slice(id.length + 1)); // 远程窗口关了：它的程序窗口一起关
                         svc.windows.close?.(id); // 窗口已关：清掉后台的窗口记录与消息处理（否则每关一个窗口留一条）
                         onMcpWindowClosed(id);
                         toggleShareBar(id, null); // 会话窗口关了：细条一起关

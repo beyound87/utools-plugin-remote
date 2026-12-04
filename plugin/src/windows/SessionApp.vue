@@ -251,9 +251,29 @@ onMounted(() => {
             aiWaiters.delete(message.req);
             clearTimeout(w.timer);
             message.ok ? w.resolve(message.text || '') : w.reject(new Error(message.error || 'AI 调用失败'));
+        } else if ((message.type === 'appwin-msg' || message.type === 'appwin-closed') && typeof message.key === 'string') {
+            const handler = appWinHandlers.get(message.key);
+            if (message.type === 'appwin-closed') appWinHandlers.delete(message.key);
+            handler?.(message.type === 'appwin-closed' ? { t: 'closed', error: message.error } : message.m);
         } else if (message.type === 'sessions' && Array.isArray(message.list)) otherSessions.value = message.list.filter((s) => s && s.id !== message.self).slice(0, 20);
     });
 });
+
+/** 超级桌面：请主窗口开一个程序窗口（uTools 窗口不能 window.open），返回与它收发消息的句柄 */
+const appWinHandlers = new Map();
+function openWindow(spec, onMessage) {
+    if (!child) return null;
+    const key = 'aw-' + Math.random().toString(36).slice(2, 10);
+    appWinHandlers.set(key, onMessage);
+    child.send('appwin-open', { key, title: spec.title, width: spec.width, height: spec.height, rect: spec.rect, cfg: spec.cfg });
+    return {
+        send: (m) => child.send('appwin-msg', { key, m }),
+        close: () => {
+            appWinHandlers.delete(key);
+            child.send('appwin-close', { key });
+        }
+    };
+}
 
 // 用固定密码连上：主窗口按设置记住密码（临时密码每次会变，不记）
 let initPassword = '';
@@ -355,7 +375,7 @@ window.addEventListener('beforeunload', (event) => {
 </script>
 
 <template>
-    <RemoteView :remote="remote" :ask-ai="askAi" @fit="(size) => child?.send('fit', size)" :style="style" :title="title" :fit="fit" :show-stats="showStats" :auto-clipboard="clipboardSync" :start-panel="startPanel" :watch-only="watchOnly" :other-sessions="otherSessions" @switch="(id) => child?.send('switch-session', id)" @thumb="(img) => child?.send('thumb', img)" can-reveal :can-mini="canMini" @mini="setMini" @opacity="(v) => child?.send('opacity', v)" @close="close" @fullscreen="fullscreen" @reveal="reveal" />
+    <RemoteView :remote="remote" :ask-ai="askAi" :open-window="child ? openWindow : null" @fit="(size) => child?.send('fit', size)" :style="style" :title="title" :fit="fit" :show-stats="showStats" :auto-clipboard="clipboardSync" :start-panel="startPanel" :watch-only="watchOnly" :other-sessions="otherSessions" @switch="(id) => child?.send('switch-session', id)" @thumb="(img) => child?.send('thumb', img)" can-reveal :can-mini="canMini" @mini="setMini" @opacity="(v) => child?.send('opacity', v)" @close="close" @fullscreen="fullscreen" @reveal="reveal" />
     <div v-if="askClose" class="close-ask" data-local-keys @click.self="askClose = false" @keydown.esc.stop.prevent="askClose = false">
         <div class="close-card">
             <b>{{ tr('结束远程并关闭窗口？') }}</b>

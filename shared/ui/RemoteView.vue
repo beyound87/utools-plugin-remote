@@ -6,6 +6,7 @@
 import { t as tr, locale } from '../src/i18n.js';
 import { ref, isRef, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { attachInput, contentRect, normalizePoint } from '../src/pointer.js';
+import { createLoopbackSender } from '../src/loopback.js';
 import { shortcutsFor } from '../src/keymap.js';
 import { ROUTE_TEXT, CLIPBOARD_MAX, CHAT_MAX } from './useRemoteSession.js';
 import { formatBytes, PRINT_TYPES } from '../src/files.js';
@@ -25,6 +26,7 @@ const props = defineProps({
     style: { type: String, default: 'clean' },
     title: { type: String, default: '' },
     touch: { type: Boolean, default: false }, // 触控设备（手机、平板）
+    openWindow: { type: Function, default: null }, // 插件：请主窗口开独立窗口（超级桌面），返回 { send, close }
     askAi: { type: Function, default: null }, // 命令行 AI 助手（插件里经 uTools 自带 AI；网页端没有）
     autoClipboard: { type: Boolean, default: false }, // 窗口获得焦点时自动把本机剪贴板同步给对方（插件）
     canReveal: { type: Boolean, default: false }, // 收到的文件可“在文件夹中显示”（插件）
@@ -641,48 +643,74 @@ function measureStage() {
 }
 const splitStyle = computed(() => (splitOn.value && state.value.screen === 'all' && splitMain.value ? cropStyle(stageSize.value, videoSize.value, splitMain.value) : null));
 // ---------- 超级桌面：对方的程序窗口各开一个本机窗口（共用同一路画面按窗口位置裁切，不增加流量；操作照常发给对方） ----------
-const appWins = ref([]); // [{ id, name, rect, win, target }]
-const canAppWins = computed(() => Boolean(props.canMini) && !props.touch && state.value.platform === 'win32' && typeof window.open === 'function' && !String(state.value.screen || '').startsWith('window:') && state.value.screen !== 'super');
-function openAppWindow(item) {
-    if (appWins.value.some((x) => x.id === item.id)) return;
+const appWins = ref([]); // [{ id, name, rect, handle, tx }]
+// 插件里由主窗口创建独立窗口（uTools 窗口不能 window.open），画面经本机回环转过去
+const canAppWins = computed(() => Boolean(props.canMini) && Boolean(props.openWindow) && !props.touch && state.value.platform === 'win32' && !String(state.value.screen || '').startsWith('window:') && state.value.screen !== 'super');
+const currentStream = () => (isRef(props.remote.stream) ? props.remote.stream.value : props.remote.stream);
+const appWinCfg = () => ({ enabled: connected.value && !viewOnly.value, cursor: viewOnly.value ? 'default' : cursorMode.value === 'remote' ? 'default' : cursorMode.value, prefs: { ...viewPrefs } });
+const appWinTitle = (e, gone = false) => `${gone ? tr('（对方已最小化或关闭这个窗口）') : ''}${e.name || tr('程序窗口')} - ${props.title || tr('远程')}`;
+/**
+ * 开一个只显示画面某一块的独立窗口（插件：由主窗口创建，画面经本机回环转过去）。
+ * entry 需有 rect；返回 false 表示开不了。onFocus / onClosed 由调用方处理各自的逻辑
+ */
+function openCropWindow(entry, title, { onFocus, onClosed }) {
+    if (!props.openWindow || !currentStream()?.getVideoTracks?.()[0]) return false;
     const vw = videoSize.value.w || 1920;
     const vh = videoSize.value.h || 1080;
-    const scale = Math.min(1, (screen.availWidth * 0.9) / Math.max(1, item.w * vw), (screen.availHeight * 0.9) / Math.max(1, item.h * vh));
-    const width = Math.max(360, Math.round(item.w * vw * scale));
-    const height = Math.max(240, Math.round(item.h * vh * scale));
-    const w = window.open('', `uremote-app-${splitTag}-${appWins.value.length + 1}-${Date.now().toString(36)}`, `width=${width},height=${height},resizable=yes`);
-    if (!w || !w.document) return props.remote.notify('当前环境不允许弹出新窗口');
-    const doc = w.document;
-    doc.open();
-    doc.write('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
-    doc.close();
-    const baseEl = doc.createElement('base');
-    baseEl.href = location.href;
-    doc.head.appendChild(baseEl);
-    for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) doc.head.appendChild(node.cloneNode(true));
-    for (const attr of document.documentElement.attributes) doc.documentElement.setAttribute(attr.name, attr.value);
-    doc.title = `${item.name || tr('程序窗口')} - ${props.title || tr('远程')}`;
-    doc.body.style.cssText = 'margin:0;background:#000;overflow:hidden';
-    const mount = doc.createElement('div');
-    doc.body.appendChild(mount);
-    const entry = { id: item.id, name: item.name, rect: { x: item.x, y: item.y, w: item.w, h: item.h }, win: w, target: mount };
-    w.addEventListener('pagehide', () => closeAppWindow(entry, false));
-    w.addEventListener('focus', onWindowFocus);
-    w.addEventListener('blur', onWindowBlur);
-    w.addEventListener('keydown', onHotkey, true);
+    const r = entry.rect;
+    const scale = Math.min(1, (screen.availWidth * 0.9) / Math.max(1, r.w * vw), (screen.availHeight * 0.9) / Math.max(1, r.h * vh));
+    entry.handle = props.openWindow({ title, width: Math.max(360, Math.round(r.w * vw * scale)), height: Math.max(240, Math.round(r.h * vh * scale)), rect: { x: r.x, y: r.y, w: r.w, h: r.h }, cfg: appWinCfg() }, (m) => {
+        if (!m || typeof m !== 'object') return;
+        if (m.t === 'ready') {
+            const now = currentStream()?.getVideoTracks?.()[0];
+            if (now) entry.tx = createLoopbackSender(now, (x) => entry.handle?.send(x));
+        } else if (m.t === 'input' && Array.isArray(m.batch)) {
+            if (connected.value && !viewOnly.value) props.remote.sendInput(m.batch);
+        } else if (m.t === 'focus') {
+            onWindowFocus();
+            onFocus?.();
+        } else if (m.t === 'closed') {
+            if (m.error) props.remote.notify(m.error);
+            entry.tx?.close();
+            entry.tx = null;
+            onClosed();
+        } else entry.tx?.onMessage(m);
+    });
+    return Boolean(entry.handle);
+}
+function closeCropWindow(entry) {
+    entry.tx?.close();
+    entry.tx = null;
+    entry.handle?.close();
+}
+function openAppWindow(item) {
+    if (appWins.value.some((x) => x.id === item.id)) return;
+    const entry = { id: item.id, name: item.name, rect: { x: item.x, y: item.y, w: item.w, h: item.h }, handle: null, tx: null };
+    const ok = openCropWindow(entry, appWinTitle(entry), {
+        onFocus: () => !viewOnly.value && props.remote.focusWindow?.(entry.id), // 在本机切到这个窗口：对方也把它切到最前面，裁出来的才是它本身
+        onClosed: () => closeAppWindow(entry, false)
+    });
+    if (!ok) return props.remote.notify(currentStream() ? '当前环境不支持独立窗口' : '画面还没准备好，请稍后再试');
     appWins.value = [...appWins.value, entry];
     if (!viewOnly.value) props.remote.focusWindow?.(item.id); // 把对方这个窗口切到最前面：裁出来的才是它本身，不会被别的窗口挡住
 }
 function closeAppWindow(entry, closeWin = true) {
     appWins.value = appWins.value.filter((x) => x.id !== entry.id);
-    if (closeWin) {
-        try {
-            entry.win.close();
-        } catch {
-            /* 已关闭 */
-        }
-    }
+    if (closeWin) closeCropWindow(entry);
+    else entry.tx?.close();
 }
+// 断线重连后画面换了一路：已开着的程序窗口换上新画面
+watch(currentStream, (stream) => {
+    const track = stream?.getVideoTracks?.()[0];
+    if (track) for (const e of [...appWins.value, ...splitWins.value]) e.tx?.setTrack(track);
+});
+// 只看、光标样式、操作偏好变了：同步给程序窗口（cursorMode 在后面定义：挂载后再开始监听）
+onMounted(() =>
+    watch(() => JSON.stringify(appWinCfg()), () => {
+        const cfg = appWinCfg();
+        for (const e of [...appWins.value, ...splitWins.value]) e.handle?.send({ t: 'cfg', cfg });
+    })
+);
 // 列出窗口：2.5 秒还没有结果就说明原因（对方是旧版本，或屏幕上没有程序窗口）
 const winAskEmpty = ref(false);
 let winAskTimer = null;
@@ -709,13 +737,14 @@ watch(
     (list) => {
         for (const e of appWins.value) {
             const r = (list || []).find((x) => x.id === e.id);
-            if (r && (r.x !== e.rect.x || r.y !== e.rect.y || r.w !== e.rect.w || r.h !== e.rect.h)) e.rect = { x: r.x, y: r.y, w: r.w, h: r.h };
+            if (r && (r.x !== e.rect.x || r.y !== e.rect.y || r.w !== e.rect.w || r.h !== e.rect.h)) {
+                e.rect = { x: r.x, y: r.y, w: r.w, h: r.h };
+                e.handle?.send({ t: 'rect', rect: { ...e.rect } });
+            }
             const gone = !r && Array.isArray(list);
-            try {
-                const base = `${e.name || tr('程序窗口')} - ${props.title || tr('远程')}`;
-                e.win.document.title = gone ? `${tr('（对方已最小化或关闭这个窗口）')}${base}` : base;
-            } catch {
-                /* 窗口已关闭 */
+            if (gone !== Boolean(e.gone)) {
+                e.gone = gone;
+                e.handle?.send({ t: 'title', title: appWinTitle(e, gone) });
             }
         }
     }
@@ -723,6 +752,11 @@ watch(
 // 断开、换到单窗口 / 超级屏：裁切不再对应，关掉这些窗口
 watch(canAppWins, (ok) => !ok && closeAllAppWindows());
 watch(connected, (ok) => !ok && closeAllAppWindows());
+watch(() => state.value.screen, (now, before) => before !== undefined && now !== before && closeAllAppWindows()); // 换了屏：程序窗口的位置是按原来那块屏算的
+window.addEventListener('pagehide', () => {
+    closeAllAppWindows(); // 远程窗口被直接关掉（不走卸载流程）：弹出的窗口别留成黑屏死窗口
+    for (const e of [...splitWins.value]) closeScreenWindow(e);
+});
 onBeforeUnmount(() => {
     clearInterval(appPoll);
     closeAllAppWindows();
@@ -731,6 +765,10 @@ function screenName(id) {
     return (state.value.screens || []).find((s) => s.id === id)?.name || '屏幕';
 }
 function openScreenWindow(rect, index) {
+    if (props.openWindow) {
+        const entry = { id: rect.id, rect, handle: null, tx: null };
+        return openCropWindow(entry, `${screenName(rect.id)} - ${props.title || '远程'}`, { onClosed: () => closeScreenWindow(entry, false) }) ? entry : null;
+    }
     const w = window.open('', `uremote-screen-${splitTag}-${index}`, 'width=1280,height=760,resizable=yes');
     if (!w || !w.document) return null;
     const doc = w.document;
@@ -756,7 +794,10 @@ function openScreenWindow(rect, index) {
 }
 function closeScreenWindow(entry, closeWin = true) {
     splitWins.value = splitWins.value.filter((x) => x.id !== entry.id); // 按编号比较：列表里的是响应式代理，与关窗回调里的原对象不相等
-    if (closeWin) {
+    if (entry.handle) {
+        if (closeWin) closeCropWindow(entry);
+        else entry.tx?.close();
+    } else if (closeWin) {
         try {
             entry.win.close();
         } catch {
@@ -784,7 +825,7 @@ function startSplit() {
     for (const [i, r] of others.entries()) {
         const entry = openScreenWindow(r, i + 2);
         if (!entry) {
-            opened.forEach((e) => e.win.close());
+            opened.forEach((e) => (e.handle ? closeCropWindow(e) : e.win.close()));
             props.remote.notify?.('当前环境不允许弹出新窗口，已改为在一个窗口里同时看多块屏');
             return false;
         }
@@ -794,7 +835,7 @@ function startSplit() {
     splitOn.value = true;
     nextTick(measureStage);
     clearInterval(splitPoll);
-    splitPoll = setInterval(() => splitWins.value.filter((e) => e.win.closed).forEach((e) => closeScreenWindow(e, false)), 800); // 部分环境关窗不触发 pagehide
+    splitPoll = setInterval(() => splitWins.value.filter((e) => e.win?.closed).forEach((e) => closeScreenWindow(e, false)), 800); // 部分环境关窗不触发 pagehide
     return true;
 }
 function stopSplit() {
@@ -805,14 +846,16 @@ function stopSplit() {
     const list = splitWins.value;
     splitWins.value = [];
     for (const e of list) {
-        try {
-            e.win.close();
-        } catch {
-            /* 已关闭 */
-        }
+        if (e.handle) closeCropWindow(e);
+        else
+            try {
+                e.win.close();
+            } catch {
+                /* 已关闭 */
+            }
     }
 }
-watch(splitOn, (on) => props.remote.setPopupsOpen?.(on)); // 分屏时主窗口最小化也不暂停画面
+watch(() => splitOn.value || appWins.value.length > 0, (on) => props.remote.setPopupsOpen?.(on)); // 分屏、开着程序窗口时主窗口最小化也不暂停画面
 function toggleSplit(on) {
     viewPrefs.splitScreens = on;
     viewPrefs.splitChosen = true;
@@ -827,7 +870,10 @@ function syncSplitRects() {
     for (const e of [...splitWins.value]) {
         const next = layout.find((r) => r.id === e.id);
         if (!next) closeScreenWindow(e);
-        else if (next.x !== e.rect.x || next.y !== e.rect.y || next.w !== e.rect.w || next.h !== e.rect.h) e.rect = next;
+        else if (next.x !== e.rect.x || next.y !== e.rect.y || next.w !== e.rect.w || next.h !== e.rect.h) {
+            e.rect = next;
+            e.handle?.send({ t: 'rect', rect: { x: next.x, y: next.y, w: next.w, h: next.h } });
+        }
     }
     nextTick(measureStage);
 }
@@ -877,7 +923,7 @@ const fmPrefDetach = ref(globalThis.localStorage?.getItem(FM_DETACH_KEY) !== '0'
 const fmTarget = ref(null); // 弹出窗口里的挂载点
 let fmWin = null;
 let fmWinTimer = null;
-const canDetach = computed(() => !props.touch && !sheetMode.value && typeof window !== 'undefined' && typeof window.open === 'function');
+const canDetach = computed(() => !props.openWindow && !props.touch && !sheetMode.value && typeof window !== 'undefined' && typeof window.open === 'function'); // 插件里 uTools 拦截 window.open：不显示“弹出”，停靠在右侧可拖宽
 const fmInline = computed(() => fmOpen.value && connected.value && !fmTarget.value);
 function setDetachPref(on) {
     fmPrefDetach.value = on;
@@ -1697,7 +1743,7 @@ function onWindowBlur() {
     clearTimeout(blurTimer);
     blurTimer = setTimeout(() => {
         if (!connected.value || mini.value || state.value.recording || state.value.sharing || stats.value?.route !== 'relay' || document.hasFocus() || document.visibilityState !== 'hidden') return;
-        if (splitWins.value.some((e) => { try { return e.win.document.hasFocus(); } catch { return false; } })) return; // 正在某块屏的窗口里操作
+        if (appWins.value.length || splitWins.value.some((e) => e.handle || !e.win.closed)) return; // 画面在弹出的窗口里看着（主窗口最小化、只在程序窗口里操作）：不降帧
         backgrounded = true;
         props.remote.background?.(true);
     }, 20000);
@@ -2345,10 +2391,7 @@ function dragBall(event) {
         <!-- 面板 -->
         <div v-if="fmInline && fmDocked" class="fm-split" :style="{ right: fmWidth - 3 + 'px' }" :title="tr('拖动调整宽度')" @pointerdown="dragFmSplit"></div>
         <FileManager v-if="fmInline" :class="{ docked: fmDocked }" :style="fmDocked ? { width: fmWidth + 'px' } : null" :remote="remote" :dual="dual" :can-reveal="canReveal" :lock="lock" :percent="percent" :line="transferLine" :can-pop="canDetach" @pop="popFm" @close="fmOpen = false" @reveal="(p) => emit('reveal', p)" />
-        <Teleport v-for="aw in appWins" :key="'app-' + aw.id" :to="aw.target">
-            <ScreenCrop :stream="isRef(remote.stream) ? remote.stream.value : remote.stream" :rect="aw.rect" :remote="remote" :win="aw.win" :enabled="() => connected && !viewOnly" :prefs="() => viewPrefs" :cursor="viewOnly ? 'default' : cursorMode === 'remote' ? 'default' : cursorMode" />
-        </Teleport>
-        <Teleport v-for="sw in splitWins" :key="sw.id" :to="sw.target">
+        <Teleport v-for="sw in splitWins.filter((x) => x.target)" :key="sw.id" :to="sw.target">
             <ScreenCrop :stream="isRef(remote.stream) ? remote.stream.value : remote.stream" :rect="sw.rect" :remote="remote" :win="sw.win" :enabled="() => connected && !viewOnly" :prefs="() => viewPrefs" :cursor="viewOnly ? 'default' : cursorMode === 'remote' ? 'default' : cursorMode" />
         </Teleport>
         <Teleport v-if="fmTarget && fmOpen && connected" :to="fmTarget">

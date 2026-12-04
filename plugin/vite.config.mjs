@@ -26,7 +26,7 @@ function classicScript() {
  * IIFE 构建只支持单入口：所有窗口共用同一份脚本，构建后复制出各窗口页面，
  * 用 <body data-page="..."> 区分要挂载的界面。
  */
-const EXTRA_PAGES = ['session', 'consent', 'bar', 'annotate', 'wall', 'sharebar'];
+const EXTRA_PAGES = ['session', 'consent', 'bar', 'annotate', 'wall', 'sharebar', 'appwin'];
 function windowPages() {
     let outDir = 'dist';
     return {

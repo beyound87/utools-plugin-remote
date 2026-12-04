@@ -547,23 +547,40 @@ export function useRemoteSession(options = {}) {
             const remote = await walkRemote(remoteDir, 'download');
             if (remote.truncated) throw new Error('文件夹里的文件太多（超过 5000 个）或层级太深，请选一个更小的子文件夹');
             if (!remote.entries.length) return (state.sync = { direction: 'pull', busy: false, text: `「${folder}」是空文件夹` });
+            // 再次下载同一个文件夹（上次中断、或只更新了几个文件）：本机已有、大小和修改时间都相同的文件不再下载
+            let same = 0;
+            let entries = remote.entries;
+            if (localDir && options.localFiles?.walk) {
+                const localSep = /\\/.test(localDir) ? '\\' : '/';
+                const have = await options.localFiles.walk(joinRemote(localDir, '', folder, localSep)).catch(() => null); // 本机还没有这个文件夹：全部下载
+                if (have?.entries?.length) {
+                    const key = (e) => `${safeRelPath(e.rel)}/${safeFileName(e.name)}`.toLowerCase();
+                    const mine = new Map(have.entries.map((e) => [key(e), e]));
+                    entries = remote.entries.filter((e) => {
+                        const m = mine.get(key(e));
+                        return !(m && m.size === e.size && Math.abs((m.mtime || 0) - (e.mtime || 0)) <= 2000);
+                    });
+                    same = remote.entries.length - entries.length;
+                }
+            }
+            if (!entries.length) return (state.sync = { direction: 'pull', busy: false, text: `「${folder}」本机已是最新，${same} 个文件都相同，无需下载` });
             const rel = (e) => (e.rel ? `${folder}/${e.rel}` : folder);
             const tag = `sync-${[...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
-            syncTargets.set(tag, { dir: localDir, replace: false, remoteDir, sep: remote.sep || state.fs.sep || '\\', allow: new Set(remote.entries.map((e) => `${safeRelPath(rel(e))}/${safeFileName(e.name)}`.toLowerCase())) });
+            syncTargets.set(tag, { dir: localDir, replace: false, remoteDir, sep: remote.sep || state.fs.sep || '\\', allow: new Set(entries.map((e) => `${safeRelPath(rel(e))}/${safeFileName(e.name)}`.toLowerCase())) });
             const sep = remote.sep || state.fs.sep || '\\';
             const pull = pullTracker(tag);
-            for (let i = 0; i < remote.entries.length; i += SYNC_BATCH) {
+            for (let i = 0; i < entries.length; i += SYNC_BATCH) {
                 if (!session || state.stage !== 'connected') throw new Error('连接已断开');
                 if (folderJobCancelled) throw new Error('已全部取消');
-                state.sync = { direction: 'pull', busy: true, text: `正在下载「${folder}」：${Math.min(i + SYNC_BATCH, remote.entries.length)} / ${remote.entries.length} 个文件` };
-                for (const e of remote.entries.slice(i, i + SYNC_BATCH)) pull.get(joinRemote(remoteDir, e.rel, e.name, sep), rel(e), `${safeRelPath(rel(e))}/${safeFileName(e.name)}`.toLowerCase());
+                state.sync = { direction: 'pull', busy: true, text: `正在下载「${folder}」：${Math.min(i + SYNC_BATCH, entries.length)} / ${entries.length} 个文件` };
+                for (const e of entries.slice(i, i + SYNC_BATCH)) pull.get(joinRemote(remoteDir, e.rel, e.name, sep), rel(e), `${safeRelPath(rel(e))}/${safeFileName(e.name)}`.toLowerCase());
                 await pull.wait(SYNC_BATCH / 2);
             }
             await pull.wait(0);
             if (!session || state.stage !== 'connected') throw new Error('连接已断开，部分文件没有下载');
             const skipped = state.transfers.filter((t) => t.tag === tag && t.state === 'failed' && /已跳过/.test(t.error || '')).length; // 同名文件按设置跳过：不算失败
             const bad = pull.failed() + state.transfers.filter((t) => t.tag === tag && t.state === 'failed').length - skipped;
-            state.sync = { direction: 'pull', busy: false, text: `已下载「${folder}」${remote.entries.length - bad - skipped} 个文件${skipped ? `，跳过同名 ${skipped} 个` : ''}${bad ? `，${bad} 个失败（可在传输列表里重试）` : ''}` };
+            state.sync = { direction: 'pull', busy: false, text: `已下载「${folder}」${entries.length - bad - skipped} 个文件${same ? `，${same} 个本机已有且相同` : ''}${skipped ? `，跳过同名 ${skipped} 个` : ''}${bad ? `，${bad} 个失败（可在传输列表里重试）` : ''}` };
         } catch (error) {
             state.sync = { direction: 'pull', busy: false, text: `下载文件夹失败：${error.message}` };
         }

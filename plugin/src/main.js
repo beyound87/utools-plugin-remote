@@ -11,7 +11,8 @@ const loaders = {
     bar: () => import('./windows/BarApp.vue'),
     annotate: () => import('./windows/AnnotateApp.vue'),
     wall: () => import('./windows/WallApp.vue'),
-    sharebar: () => import('./windows/ShareBarApp.vue')
+    sharebar: () => import('./windows/ShareBarApp.vue'),
+    appwin: () => import('./windows/AppWinApp.vue')
 };
 
 (loaders[page] || loaders.main)().then((module) => createApp(module.default).mount('#app'));
