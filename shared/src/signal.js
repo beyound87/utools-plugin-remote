@@ -4,6 +4,7 @@ import { deriveDeviceCode, signText, verifyText, registrationPayload, connectPay
 
 const HEARTBEAT_MS = 25000;
 // 超过这么久没收到任何消息（含心跳回应）即视为“半死”连接（休眠唤醒、切换网络后常见），立即重连
+const mono = () => (globalThis.performance?.now ? performance.now() : Date.now()); // 单调时钟：校时、时钟回拨不影响心跳判断
 const PONG_TIMEOUT_MS = 45000; // 心跳发出后这么久没有任何回应：连接已半死（中继跑满带宽时 TCP 可能停顿十几二十秒，不能太急）
 const MAX_CODE_SALT = 32;
 
@@ -42,7 +43,7 @@ export async function connectAsController(baseUrl, deviceCode, { timeoutMs = 100
         let settled = false;
         const timer = setTimeout(() => fail(Object.assign(new Error('连接信令服务超时'), { reason: 'timeout' })), timeoutMs);
         // 心跳：防止运营商 NAT / 代理掐断空闲的长连接（服务端自动应答，不唤醒服务）；太久没收到任何消息说明连接已半死
-        let lastSeen = Date.now();
+        let lastSeen = mono();
         let closeNotified = false;
         const notifyClose = () => {
             if (closeNotified) return;
@@ -53,7 +54,7 @@ export async function connectAsController(baseUrl, deviceCode, { timeoutMs = 100
         // 心跳间隔本身就超过 60 秒，好好的连接会被误判断开）
         let pingAt = 0;
         const heartbeat = setInterval(() => {
-            if (settled && pingAt && lastSeen < pingAt && Date.now() - pingAt > PONG_TIMEOUT_MS) {
+            if (settled && pingAt && lastSeen < pingAt && mono() - pingAt > PONG_TIMEOUT_MS) {
                 clearInterval(heartbeat);
                 try {
                     ws.close();
@@ -65,7 +66,7 @@ export async function connectAsController(baseUrl, deviceCode, { timeoutMs = 100
             }
             if (ws.readyState === WebSocket.OPEN) {
                 ws.send('{"type":"ping"}');
-                if (!(pingAt && lastSeen < pingAt)) pingAt = Date.now(); // 还有没回应的心跳：按最早那次算
+                if (!(pingAt && lastSeen < pingAt)) pingAt = mono(); // 还有没回应的心跳：按最早那次算
             }
         }, HEARTBEAT_MS);
         function fail(error) {
@@ -101,7 +102,7 @@ export async function connectAsController(baseUrl, deviceCode, { timeoutMs = 100
             }
         };
         ws.addEventListener('message', (event) => {
-            lastSeen = Date.now(); // 包括服务端对心跳的应答
+            lastSeen = mono(); // 包括服务端对心跳的应答
             const message = parseMessage(event.data, SIGNAL_TYPES);
             if (!message) return;
             if (!settled) {
@@ -297,11 +298,11 @@ export function createDeviceLink({ baseUrl, identity, codeSalt = 0, name = '', s
         if (closed) return; // 等待期间已关闭：不要再建出关不掉的连接
         const socket = new WebSocket(wsUrl(baseUrl, `/device/${code}`));
         ws = socket;
-        let lastSeen = Date.now();
+        let lastSeen = mono();
         let registered = false;
         setTimeout(() => !registered && drop(socket), 15000); // 15 秒内没注册上：作废重连
         socket.addEventListener('message', async (event) => {
-            lastSeen = Date.now();
+            lastSeen = mono();
             const message = parseMessage(event.data, SIGNAL_TYPES);
             if (!message) return;
             if (message.type === 'hello') {
@@ -316,10 +317,10 @@ export function createDeviceLink({ baseUrl, identity, codeSalt = 0, name = '', s
                     let pingAt = 0;
                     heartbeat = setInterval(() => {
                         // 同上：按“心跳没回应”判定，主窗口隐藏时定时器被放慢也不会误判、把正在进行的远程踢掉
-                        if (pingAt && lastSeen < pingAt && Date.now() - pingAt > PONG_TIMEOUT_MS) return drop(socket);
+                        if (pingAt && lastSeen < pingAt && mono() - pingAt > PONG_TIMEOUT_MS) return drop(socket);
                         if (socket.readyState === WebSocket.OPEN) {
                             socket.send('{"type":"ping"}');
-                            if (!(pingAt && lastSeen < pingAt)) pingAt = Date.now();
+                            if (!(pingAt && lastSeen < pingAt)) pingAt = mono();
                         }
                     }, HEARTBEAT_MS);
                 } else if (message.reason === 'code-taken' && salt < MAX_CODE_SALT) {

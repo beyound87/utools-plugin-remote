@@ -1411,7 +1411,18 @@ export function createControlledSession(options) {
                 await attachScreen();
                 send(channels.control, { type: 'error', code: 'capture-ended', message: '原来的窗口或显示器已不可用，已切回主屏幕' });
             } catch {
-                send(channels.control, { type: 'error', code: 'capture', message: '画面采集中断，请重新选择屏幕' });
+                send(channels.control, { type: 'error', code: 'capture', message: '画面采集中断，正在自动恢复…' });
+                for (let i = 0; i < 20 && !ended && track === mine; i++) {
+                    await new Promise((r) => setTimeout(r, 3000));
+                    if (ended || track !== mine) break;
+                    try {
+                        await attachScreen();
+                        send(channels.control, { type: 'error', code: 'capture-ended', message: '画面已恢复' });
+                        break;
+                    } catch {
+                        /* 还不能采集（锁屏、安全桌面中）：稍后再试 */
+                    }
+                }
             }
             send(channels.control, { type: 'screens', screens: await screensFor(), screen: currentScreen });
         });

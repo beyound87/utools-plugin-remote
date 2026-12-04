@@ -2759,6 +2759,18 @@ export function startControlled() {
         dailyRotate();
         setInterval(dailyRotate, 600000);
         window.addEventListener('online', () => link?.reconnectNow());
+        // 睡眠唤醒、网络类型变了（换 Wi-Fi、开关 VPN）：2 秒后立即重连信令，不等心跳超时
+        let wakeTimer = null;
+        const nudgeLink = () => {
+            clearTimeout(wakeTimer);
+            wakeTimer = setTimeout(() => link?.reconnectNow(), 2000);
+        };
+        navigator.connection?.addEventListener?.('change', nudgeLink);
+        let lastTick = Date.now();
+        setInterval(() => {
+            if (Date.now() - lastTick > 30000) nudgeLink(); // 定时器停了很久（电脑睡眠过）：唤醒后马上重连
+            lastTick = Date.now();
+        }, 5000);
         watch(() => settings.lanDirect, syncLanDirect, { immediate: true });
     }
     startMyDevices((message) => link?.send(message));

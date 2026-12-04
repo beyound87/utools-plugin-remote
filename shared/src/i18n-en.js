@@ -2041,5 +2041,7 @@ export default {
     '复制失败，请手动选择设备码复制': 'Copy failed, please select the code and copy it manually',
     '{n} 秒后自动拒绝': 'Auto-decline in {n}s',
     '（Esc 拒绝）': ' (Esc to decline)',
-    '中继 1080P · 20 帧': 'Relay 1080P · 20 fps'
+    '中继 1080P · 20 帧': 'Relay 1080P · 20 fps',
+    '画面采集中断，正在自动恢复…': 'Screen capture interrupted, recovering automatically…',
+    '画面已恢复': 'Screen restored'
 };
