@@ -1979,5 +1979,8 @@ export default {
     '请先在两边各打开一个文件夹': 'Open a folder on both sides first',
     '已开启同步浏览：一边进入子文件夹，另一边会跟着进入同名的文件夹': 'Synced browsing on: opening a subfolder on one side opens the same-named one on the other',
     '已离开同步的起点文件夹，同步浏览已关闭': 'You left the starting folder, synced browsing turned off',
-    '新建文件夹失败': 'Failed to create the folder'
+    '新建文件夹失败': 'Failed to create the folder',
+    '打洞测试': 'Hole punch test',
+    '进行中…': 'Running…',
+    '10 秒内没打通': 'Not through within 10 s'
 };

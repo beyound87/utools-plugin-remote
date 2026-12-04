@@ -2377,9 +2377,29 @@ function addOpsLog(entry, text) {
     notify(`${entry.caller?.name || '对方'}：${text}`);
 }
 
+/** 打洞测试（只测量，不承载画面）：每个远程最多每分钟一次 */
+async function punchTest(entry, message) {
+    const send = (data) => entry.session.sendControl({ type: 'punch', ...data });
+    if (!svc?.punch || entry.session.mode !== 'full' || Date.now() - (entry.punchAt || 0) < 60000) return send({ step: 'result', ok: false, reason: '暂不可用' });
+    entry.punchAt = Date.now();
+    let id = null;
+    try {
+        const prepared = await svc.punch.prepare({ sockets: 24 });
+        id = prepared.id;
+        send({ step: 'info', info: prepared.info });
+        const result = await svc.punch.start(id, message.info, 10000);
+        id = null;
+        send({ step: 'result', ok: Boolean(result), ms: result?.ms || 0, how: result?.how || '' });
+    } catch (error) {
+        if (id) svc.punch.close(id);
+        send({ step: 'result', ok: false, reason: String(error?.message || '').slice(0, 80) });
+    }
+}
+
 function onSessionControl(entry, message) {
     if (entry.files?.handleControl(message)) return;
     if (message.type === 'switch-sides') return askSwitch(entry, message);
+    if (message.type === 'punch' && message.step === 'prepare') return punchTest(entry, message);
     if (message.type === 'win-rects') {
         const reply = (list) => entry.session.sendControl({ type: 'win-rects', list });
         const r = entry.rect;

@@ -188,9 +188,16 @@ const qualityRows = computed(() => {
         ['丢帧', String(s.framesDropped || 0)],
         ['编码', s.codec ? `${s.codec}${s.decoder ? `（${/External|Hardware|D3D|VideoToolbox|MediaCodec|VAAPI/i.test(s.decoder) ? '硬件解码' : '软件解码'}）` : ''}` : '—'],
         ['已接收', formatBytes(s.bytesReceived || 0)],
-        ...peerPerfRows()
+        ...peerPerfRows(),
+        ...(state.value.punch ? [['打洞测试', punchText(state.value.punch)]] : [])
     ];
 });
+/** 打洞测试（只测量）的简短结果：走中继时在后台试试两边能否自己打通 */
+function punchText(p) {
+    if (p.state === 'running') return '进行中…';
+    if (p.state === 'failed') return `没测成（${p.reason || ''}）`;
+    return p.ok ? `能打通（${(p.ms / 1000).toFixed(1)} 秒）` : '10 秒内没打通';
+}
 // 手机双指缩放：只放大本地显示，不影响对方电脑
 const zoom = ref({ scale: 1, x: 0, y: 0 });
 const MAX_ZOOM = 4;

@@ -42,6 +42,7 @@ const sessionOptions = {
     tier: 'free',
     netSignature: child?.netSignature ? () => child.netSignature() : null, // 本机换了网络（如回到局域网）：立即重新找线路
     conflictMode: () => fileConflict,
+    punch: child?.punch || null, // 打洞测试（只测量）
     // 本机文件（双栏文件管理）
     localFiles: child?.browse
         ? {

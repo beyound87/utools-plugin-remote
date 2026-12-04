@@ -93,6 +93,7 @@ export function useRemoteSession(options = {}) {
         platform: '', // 对方系统（win32 / darwin / linux），用于显示对应的组合键
         tier: options.tier || 'free', // 本次远程的有效档位
         perms: { input: true, clipboard: true, files: true, browse: true, audio: true, shell: false }, // 对方授予的权限
+        punch: null, // 打洞测试结果（只测量）
         winRects: [], // 超级桌面：对方各程序窗口在画面中的位置（0~1）
         shell: null, // 当前显示的命令行标签（见下方 shells）
         shells: [], // 远程命令行标签（最多 4 个，对方同时最多开 4 个）
@@ -1173,11 +1174,65 @@ export function useRemoteSession(options = {}) {
         return false;
     }
 
+    // ---------- 打洞测试（插件之间；网页端没有系统 UDP） ----------
+    let relaySeenAt = 0;
+    // 排查用：本地存储 uremote.punchTest=always 时不论线路都测（局域网里自测打洞流程）
+    const forcePunch = () => {
+        try {
+            return globalThis.localStorage?.getItem('uremote.punchTest') === 'always';
+        } catch {
+            return false;
+        }
+    };
+    let punchTried = false;
+    let punchWaiter = null;
+    async function punchTest() {
+        if (punchTried || !options.punch || !session || state.mode !== 'full') return;
+        punchTried = true;
+        state.punch = { state: 'running' };
+        let id = null;
+        try {
+            const mine = await options.punch.prepare({ sockets: 24 });
+            id = mine.id;
+            const peerInfo = await new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('对方没有响应（对方可能是旧版本）')), 20000);
+                punchWaiter = { resolve: (v) => (clearTimeout(timer), resolve(v)), reject: (e) => (clearTimeout(timer), reject(e)) };
+                session.sendControl({ type: 'punch', step: 'prepare', info: mine.info });
+            });
+            const result = await options.punch.start(id, peerInfo, 10000);
+            id = null;
+            state.punch = { ...state.punch, state: 'done', ok: Boolean(result), ms: result?.ms || 0, how: result?.how || '', mine: (mine.info?.mapped || []).length, theirs: (peerInfo?.mapped || []).length };
+        } catch (error) {
+            if (id) options.punch.close(id);
+            state.punch = { ...state.punch, state: 'failed', reason: error.message };
+        } finally {
+            punchWaiter = null;
+        }
+    }
+    function onPunchMessage(message) {
+        if (message.step === 'info') punchWaiter?.resolve(message.info);
+        else if (message.step === 'result') {
+            state.punch = { ...(state.punch || {}), peer: { ok: message.ok === true, ms: Number(message.ms) || 0, reason: String(message.reason || '').slice(0, 80) } };
+            if (!message.ok && message.reason) punchWaiter?.reject(new Error(`对方：${String(message.reason).slice(0, 80)}`));
+        }
+    }
+    function punchLine() {
+        const p = state.punch;
+        if (!p) return options.punch ? '打洞测试：还没开始（走中继 8 秒后自动测一次）' : '';
+        if (p.state === 'running') return '打洞测试：进行中…';
+        if (p.state === 'failed') return `打洞测试：没测成（${p.reason}）`;
+        const peer = p.peer ? `；对方：${p.peer.ok ? `打通（${(p.peer.ms / 1000).toFixed(1)} 秒）` : '没打通'}` : '';
+        return `打洞测试：${p.ok ? `打通（${(p.ms / 1000).toFixed(1)} 秒，${p.how === 'in' ? '收到对方探测' : '收到对方应答'}）` : '10 秒内没打通'}；本机端口映射 ${p.mine} 个、对方 ${p.theirs} 个${peer}`;
+    }
+
     function resetSessionState() {
         state.mode = 'full';
         state.screens = [];
         state.screen = null;
         state.stats = null;
+        state.punch = null;
+        punchTried = false;
+        relaySeenAt = 0;
         state.audio = false;
         state.preset = 'balanced';
         state.fps = 0;
@@ -1375,6 +1430,8 @@ export function useRemoteSession(options = {}) {
                     if (message.type === 'session-ready' && state.mode === 'full' && options.pair?.key && options.pair.auto === true && message.acct && message.acct === options.pair.acct) session.sendControl({ type: 'pair', key: options.pair.key, auto: true });
                 } else if (message.type === 'clipboard') {
                     onRemoteClipboard(message.text, message.html);
+                } else if (message.type === 'punch') {
+                    onPunchMessage(message);
                 } else if (message.type === 'fs-result') {
                     onBrowse(message);
                 } else if (message.type.startsWith('shell-') || message.type === 'proc-result') {
@@ -1481,6 +1538,11 @@ export function useRemoteSession(options = {}) {
             if (stats?.route) routesSeen.add(stats.route);
             if (stats?.route) session.tuneLatency?.(stats.route); // 局域网时低延迟播放
             state.stats = stats;
+            // 走中继：8 秒后在后台测一次能否自己打通（只测量，结果写进连接诊断）
+            if (stats?.route === 'relay' || forcePunch()) {
+                if (!relaySeenAt) relaySeenAt = Date.now();
+                else if (Date.now() - relaySeenAt > 8000) punchTest();
+            } else relaySeenAt = 0;
         }, 1000);
     }
 
@@ -2101,7 +2163,7 @@ export function useRemoteSession(options = {}) {
         markChatRead: () => (state.unread = 0),
         cancelFile: (id) => hub?.cancel(id),
         /** 连接诊断（复制给技术支持分析为什么走了中继） */
-        connDiag: () => session?.diag?.() ?? Promise.resolve(''),
+        connDiag: async () => [punchLine(), (await session?.diag?.()) ?? ''].filter(Boolean).join('\n'),
         /** 全部取消：排队和正在传的文件都取消，正在进行的文件夹任务也停下 */
         cancelAllFiles() {
             if (state.sync?.busy) folderJobCancelled = true;

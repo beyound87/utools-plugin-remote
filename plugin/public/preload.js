@@ -266,7 +266,7 @@ function alive(win) {
 }
 
 const services = {
-    version: '0.5.67',
+    version: '0.5.68',
     /** 本机网卡地址指纹：换了网络时会变（远程期间据此通知控制端重新找线路） */
     netSignature() {
         const list = [];
@@ -640,6 +640,12 @@ const services = {
     },
 
     // 这里的每个入口都只服务远程请求：密钥、浏览器配置、uTools 与本插件数据一律不可读；程序与脚本不可改名、删除
+    /** 打洞测试（只测量）：远程走中继时，用系统 UDP 试试两边能否直接打通 */
+    punch: {
+        prepare: (opts) => require('./punch.cjs').api.prepare(opts),
+        start: (id, peer, ms) => require('./punch.cjs').api.start(id, peer, ms),
+        close: (id) => require('./punch.cjs').api.close(id)
+    },
     browse: {
         roots: () => require('./fs-browse.cjs').roots((name) => U().getPath(name)),
         list: (dir, offset) => (remoteGuard(), assertRemoteReadable(dir), require('./fs-browse.cjs').list(dir, offset)),

@@ -161,6 +161,11 @@ expose('child', {
         closeAll: () => require('./tcp.cjs').closeAll()
     },
     // 本机文件浏览（双栏文件管理的左栏）
+    punch: {
+        prepare: (opts) => require('./punch.cjs').api.prepare(opts),
+        start: (id, peer, ms) => require('./punch.cjs').api.start(id, peer, ms),
+        close: (id) => require('./punch.cjs').api.close(id)
+    },
     browse: {
         roots: () => require('./fs-browse.cjs').roots((name) => (window.utools && window.utools.getPath ? window.utools.getPath(name) : '')),
         list: (dir, offset) => require('./fs-browse.cjs').list(dir, offset),

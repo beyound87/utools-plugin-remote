@@ -39,7 +39,7 @@ export const CONTROL_TYPES = new Set([
     'file-offer', 'file-accept', 'file-reject', 'file-done', 'file-cancel', 'file-hold',
     'chat', 'sysinfo-request', 'sysinfo', 'perf', 'cursor-mode', 'cursor-shape', 'audio',
     'fs-roots', 'fs-list', 'fs-get', 'fs-mkdir', 'fs-walk', 'fs-rename', 'fs-trash', 'fs-result',
-    'cast', 'tier', 'privacy', 'power', 'video-pause', 'video-stall', 'net-changed', 'relay-quota', 'refresh', 'fps', 'draw', 'voice', 'resolution', 'camera', 'monitor', 'relay-tcp', 'pair', 'launch', 'bwcap', 'follow', 'switch-sides', 'screens-request', 'focus-window', 'peers',
+    'cast', 'tier', 'privacy', 'power', 'video-pause', 'video-stall', 'net-changed', 'relay-quota', 'refresh', 'fps', 'draw', 'voice', 'resolution', 'camera', 'monitor', 'relay-tcp', 'pair', 'launch', 'bwcap', 'follow', 'switch-sides', 'screens-request', 'focus-window', 'peers', 'punch',
     'shell-open', 'shell-input', 'shell-interrupt', 'shell-close', 'shell-output', 'shell-exit', 'proc-list', 'proc-kill', 'proc-result',
     'bye', 'error'
 ]);
