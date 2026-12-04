@@ -670,9 +670,16 @@ function openCropWindow(entry, title, { onFocus, onClosed }) {
         if (!m || typeof m !== 'object') return;
         if (m.t === 'ready') {
             const now = currentStream()?.getVideoTracks?.()[0];
-            if (now) entry.tx = createLoopbackSender(now, (x) => entry.handle?.send(x));
+            if (now) {
+                entry.tx = createLoopbackSender(now, (x) => entry.handle?.send(x), () => entry.rect);
+                if (entry.tx.cropped) entry.handle?.send({ t: 'rect', rect: { x: 0, y: 0, w: 1, h: 1 } }); // 已裁好：整幅显示
+            }
         } else if (m.t === 'input' && Array.isArray(m.batch)) {
-            if (connected.value && !viewOnly.value) props.remote.sendInput(m.batch);
+            // 先裁再转时，独立窗口里的坐标是相对裁出的那一块：换算回整屏坐标再发给对方
+            const r = entry.rect;
+            const fit = (v, o, w) => (Number.isFinite(v) ? o + v * w : v);
+            const batch = entry.tx?.cropped ? m.batch.map((ev) => (Array.isArray(ev) && ev[0] === 'm' ? ['m', fit(ev[1], r.x, r.w), fit(ev[2], r.y, r.h)] : Array.isArray(ev) && ev[0] === 't' ? ['t', ev[1], ev[2], fit(ev[3], r.x, r.w), fit(ev[4], r.y, r.h)] : ev)) : m.batch;
+            if (connected.value && !viewOnly.value) props.remote.sendInput(batch);
         } else if (m.t === 'focus') {
             onWindowFocus();
             onFocus?.();
@@ -746,7 +753,7 @@ watch(
             const r = (list || []).find((x) => x.id === e.id);
             if (r && (r.x !== e.rect.x || r.y !== e.rect.y || r.w !== e.rect.w || r.h !== e.rect.h)) {
                 e.rect = { x: r.x, y: r.y, w: r.w, h: r.h };
-                e.handle?.send({ t: 'rect', rect: { ...e.rect } });
+                if (!e.tx?.cropped) e.handle?.send({ t: 'rect', rect: { ...e.rect } }); // 先裁再转时发送端按 e.rect 实时裁，不用通知
             }
             const gone = !r && Array.isArray(list);
             if (gone !== Boolean(e.gone)) {
@@ -879,7 +886,7 @@ function syncSplitRects() {
         if (!next) closeScreenWindow(e);
         else if (next.x !== e.rect.x || next.y !== e.rect.y || next.w !== e.rect.w || next.h !== e.rect.h) {
             e.rect = next;
-            e.handle?.send({ t: 'rect', rect: { x: next.x, y: next.y, w: next.w, h: next.h } });
+            if (!e.tx?.cropped) e.handle?.send({ t: 'rect', rect: { x: next.x, y: next.y, w: next.w, h: next.h } });
         }
     }
     nextTick(measureStage);
