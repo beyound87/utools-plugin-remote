@@ -129,7 +129,7 @@ async function relayUsageThisMonth(env, waitUntil = null) {
 // 公共 STUN（2026-12-02 国内实测可达）。必须同时有国内与国外的：
 // 公司等多线网络访问国内、国外走不同公网出口，只有国外 STUN 时拿到的是国际出口地址，
 // 国内对端往这个地址打洞必然失败、被迫走中继；有国内 STUN 才能拿到国内出口地址。
-const STUN_SERVERS = [{ urls: ['stun:stun.chat.bilibili.com:3478', 'stun:stun.hitv.com:3478', 'stun:stun.cloudflare.com:3478'] }];
+const STUN_SERVERS = [{ urls: ['stun:stun.chat.bilibili.com:3478', 'stun:stun.cloudflare.com:3478'] }];
 
 const CONNECT_SIG_WINDOW_MS = 2 * 60 * 1000;
 const GROUP_MAX = 50; // 每个分组最多设备数

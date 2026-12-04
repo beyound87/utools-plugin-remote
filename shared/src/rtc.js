@@ -54,38 +54,46 @@ export function pickSendCodec(negotiated, { efficient = false, banned = false, c
 }
 
 /**
- * 对称型 NAT 端口预测（公司网络常见）：同一出口 IP 对不同 STUN 服务器映射出不同端口，
- * 且多为顺序分配（+1、+2…）。据此补发几个“下一批可能的端口”给对方，对方往这些端口打洞，
- * 一旦撞上本机连向对方时新分配的端口，就能直连，不必走中继。
+ * 对称型 NAT 端口预测（公司网络常见）：本机连向不同地址时，出口分配不同端口，且多为顺序分配（实测 +1）。
+ * 据此补发“下一批可能的端口”给对方，对方往这些端口打洞，撞上本机连向对方时新分配的端口就能直连。
+ * 多线出口：国内、国外 STUN 各走一个出口 IP，每个 IP 往往只观测到一个端口（国内 STUN 只有一个可用），
+ * 所以只要同一线路下出现两个不同的公网地址或端口，就判定为对称型，并对每个出口 IP 分别预测。
  * 预测候选的优先级低于真实公网地址、高于中继：不影响正常直连，打不通也只多几次探测。
- * @returns {(candidate: RTCIceCandidate) => object[]} 返回需要补发的候选（只在首次识别出对称型时返回一次）
+ * @returns {(candidate: RTCIceCandidate) => object[]} 返回需要补发的候选（每个出口 IP 只返回一次）
  */
-export function createPortPredictor(count = 16) { // 猜 16 个：公司出口同时有很多人在用，端口被别人占掉几个后仍能撞上（实测公司出口按 +1 顺序分配）
-    const ports = new Map();
-    const done = new Set();
+export function createPortPredictor(count = 16) { // 猜 16 个：公司出口同时有很多人在用，端口被别人占掉几个后仍能撞上
+    const groups = new Map();
     let seq = 0;
+    // 类型偏好 2（真实公网地址为 100、中继为 0）
+    const priority = (2 << 24) + (65535 << 8) + 255;
+    const guess = (ports) => {
+        const sorted = [...ports].sort((a, b) => a - b);
+        const last = sorted[sorted.length - 1];
+        if (sorted.length < 2) return Array.from({ length: count }, (_, i) => last + i + 1); // 只见过一个端口：按实测的 +1 顺序往后猜
+        const step = last - sorted[sorted.length - 2];
+        if (step >= 1 && step <= 16) return Array.from({ length: count }, (_, i) => last + step * (i + 1));
+        // 相差很大（同一 IP 下有两组端口池，各自缓慢递增，如 23512→23523、4573→4579）→ 围绕每个已知端口分别往后猜
+        return sorted.slice(-3).flatMap((base) => Array.from({ length: Math.ceil(count / 2) }, (_, i) => base + i + 1));
+    };
     return (c) => {
         if (!c || c.type !== 'srflx' || c.protocol !== 'udp' || !c.address || !c.port) return [];
-        const key = `${c.address}|${c.sdpMid}|${c.usernameFragment || ''}`; // 线路重启后重新预测
-        const set = ports.get(key) || new Set();
-        set.add(c.port);
-        ports.set(key, set);
-        if (set.size < 2 || done.has(key)) return [];
-        const sorted = [...set].sort((a, b) => a - b);
-        const step = sorted[sorted.length - 1] - sorted[sorted.length - 2];
-        done.add(key);
-        // 要猜的端口：两次映射端口相近（+1、+2…顺序分配）→ 沿着步长往后猜；
-        // 相差很大（实测公司出口有两组端口池，各自缓慢递增，如 23512→23523、4573→4579）→ 围绕每个已知端口分别往后猜
-        const guesses = [];
-        if (step >= 1 && step <= 16) for (let i = 1; i <= count; i++) guesses.push(sorted[sorted.length - 1] + step * i);
-        else for (const base of sorted.slice(-3)) for (let i = 1; i <= Math.ceil(count / 2); i++) guesses.push(base + i);
+        const key = `${c.sdpMid}|${c.usernameFragment || ''}`; // 线路重启（新 ufrag）后重新预测
+        const group = groups.get(key) || { ips: new Map(), done: new Set() };
+        groups.set(key, group);
+        const ports = group.ips.get(c.address) || new Set();
+        ports.add(c.port);
+        group.ips.set(c.address, ports);
+        const endpoints = [...group.ips.values()].reduce((n, set) => n + set.size, 0);
+        if (endpoints < 2) return []; // 只见过一个公网地址：还看不出是不是对称型
         const out = [];
-        // 类型偏好 2（真实公网地址为 100、中继为 0）
-        const priority = (2 << 24) + (65535 << 8) + 255;
-        for (const port of [...new Set(guesses)]) {
-            if (port > 65535 || set.has(port)) continue;
-            seq += 1;
-            out.push({ candidate: `candidate:${9100 + seq} 1 udp ${priority} ${c.address} ${port} typ srflx raddr 0.0.0.0 rport 0`, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex, usernameFragment: c.usernameFragment });
+        for (const [address, known] of group.ips) {
+            if (group.done.has(address)) continue;
+            group.done.add(address);
+            for (const port of [...new Set(guess(known))]) {
+                if (port > 65535 || known.has(port)) continue;
+                seq += 1;
+                out.push({ candidate: `candidate:${9100 + seq} 1 udp ${priority} ${address} ${port} typ srflx raddr 0.0.0.0 rport 0`, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex, usernameFragment: c.usernameFragment });
+            }
         }
         return out;
     };

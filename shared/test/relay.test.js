@@ -36,23 +36,31 @@ test('Opus DTX added once, only to opus fmtp', () => {
     assert.equal(withOpusDtx('v=0\r\n'), 'v=0\r\n');
 });
 
-test('symmetric NAT: predict the next ports once, below real srflx and above relay', () => {
+test('symmetric NAT: predict per exit IP once, below real srflx and above relay', () => {
     const predict = createPortPredictor(3);
     const c = (address, port, extra = {}) => ({ type: 'srflx', protocol: 'udp', address, port, sdpMid: '0', sdpMLineIndex: 0, usernameFragment: 'u1', ...extra });
+    const ports = (list) => list.map((x) => Number(x.candidate.split(' ')[5]));
     assert.deepEqual(predict(c('113.98.236.114', 56303)), [], 'one mapping proves nothing');
-    assert.deepEqual(predict(c('114.112.232.241', 21165)), [], 'other exit IP tracked separately');
-    const out = predict(c('113.98.236.114', 56304));
-    assert.deepEqual(out.map((x) => Number(x.candidate.split(' ')[5])), [56305, 56306, 56307]);
-    assert.match(out[0].candidate, /^candidate:\d+ 1 udp 50331647 113\.98\.236\.114 56305 typ srflx raddr 0\.0\.0\.0 rport 0$/);
+    // 多线出口：国内 STUN、国外 STUN 各看到一个出口 IP、各一个端口 → 已是对称型，两个出口都按 +1 预测
+    const out = predict(c('114.112.232.241', 21165));
+    assert.deepEqual(ports(out), [56304, 56305, 56306, 21166, 21167, 21168]);
+    assert.match(out[0].candidate, /^candidate:\d+ 1 udp 50331647 113\.98\.236\.114 56304 typ srflx raddr 0\.0\.0\.0 rport 0$/);
     assert.ok(50331647 < (100 << 24) && 50331647 > 16777215, 'between srflx and relay');
     assert.equal(out[0].usernameFragment, 'u1');
     assert.deepEqual(predict(c('113.98.236.114', 56310)), [], 'only once per exit');
-    assert.equal(predict(c('113.98.236.114', 56311, { usernameFragment: 'u2' })).length, 0, 'new ICE generation starts over (needs two again)');
-    assert.equal(predict(c('113.98.236.114', 56312, { usernameFragment: 'u2' })).length, 3);
+    assert.deepEqual(ports(predict(c('1.1.1.1', 500))), [501, 502, 503], 'a newly seen exit is predicted right away');
+    // 容易直连（各 STUN 看到同一地址同一端口）：不预测
+    const easy = createPortPredictor(3);
+    assert.deepEqual(easy(c('120.229.1.2', 4000)), []);
+    assert.deepEqual(easy(c('120.229.1.2', 4000)), []);
+    // 同一出口两次映射相近：沿步长预测；新一代 ICE 重新开始
+    const step = createPortPredictor(3);
+    step(c('113.98.236.114', 100, { usernameFragment: 'u2' }));
+    assert.deepEqual(ports(step(c('113.98.236.114', 102, { usernameFragment: 'u2' }))), [104, 106, 108]);
     const random = createPortPredictor();
     random(c('1.2.3.4', 1000));
     // 两组端口池（相差很大，各自缓慢递增，公司出口实测）：围绕每个已知端口往后猜
-    const pools = random(c('1.2.3.4', 40000)).map((x) => Number(x.candidate.split(' ')[5]));
+    const pools = ports(random(c('1.2.3.4', 40000)));
     assert.ok(pools.includes(1001) && pools.includes(40001), 'predict after each observed port');
     assert.ok(!pools.includes(1000) && !pools.includes(40000), 'never repeat a real port');
     assert.deepEqual(createPortPredictor()({ type: 'host', protocol: 'udp', address: 'x.local', port: 1 }), []);
