@@ -113,9 +113,16 @@ const SECRET_DIRS = [
     /[\\/]microsoft[\\/](credentials|protect|crypto|vault)([\\/]|$)/i,
     /[\\/]\.config[\\/](gh|gcloud|rclone)([\\/]|$)/i, // 命令行工具登录凭据
     /[\\/]telegram desktop[\\/]tdata([\\/]|$)/i, // 登录会话
-    /[\\/]library[\\/](safari|containers[\\/]com\.apple\.safari)([\\/]|$)/i
+    /[\\/]library[\\/](safari|containers[\\/]com\.apple\.safari)([\\/]|$)/i,
+    // 聊天 / 办公软件的登录状态（Electron 应用都存在 Local Storage、leveldb、Cookies 里）
+    /[\\/](discord|slack|microsoft[\\/]teams|lark|feishu|dingtalk|tencent[\\/](wechat|qq)|wechat files|xwechat_files|tencent files)([\\/]|$)/i,
+    /[\\/](local storage|session storage|indexeddb)([\\/]|$)/i,
+    // 保存了服务器密码的工具
+    /[\\/](filezilla|winscp|netsarang|navicat|mobaxterm|termius|securecrt)([\\/]|$)/i,
+    /[\\/]\.(m2|cargo|gradle)[\\/]/i,
+    /[\\/]psreadline([\\/]|$)/i // PowerShell 命令历史（常含输过的密码）
 ];
-const SECRET_FILES = /^(\.(git-credentials|netrc|pgpass|pypirc|npmrc|yarnrc|pip\.conf)|id_(rsa|ed25519|ecdsa|dsa)(\.pub)?|.*\.(kdbx|kdb|ovpn|pfx|p12|keystore|jks))$/i; // 含密码库、证书、VPN 配置
+const SECRET_FILES = /^(\.(git-credentials|netrc|pgpass|pypirc|npmrc|yarnrc|pip\.conf|env(\..*)?)|cookies(-journal)?|login data|id_(rsa|ed25519|ecdsa|dsa)(\.pub)?|.*\.(kdbx|kdb|ovpn|pfx|p12|keystore|jks))$/i; // 含密码库、证书、VPN 配置
 /** 可执行文件与脚本：远程不得覆盖、改名、删除已有的（否则可把正常程序换成恶意程序） */
 const EXEC_EXT = /\.(exe|dll|com|scr|msi|msc|pif|bat|cmd|ps1|psm1|vbs|vbe|js|mjs|cjs|jse|wsf|wsh|hta|lnk|url|reg|cpl|sys|jar|sh|command|app|appimage|desktop|asar|node|py|pyw)$/i;
 /** Windows 实际使用的文件名：去掉末尾的点和空格、冒号后的数据流部分（“a.exe.”“a.exe::$DATA” 都指向 a.exe） */

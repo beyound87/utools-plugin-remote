@@ -372,7 +372,7 @@ function lockoutFor(caller) {
     const ipKey = caller.ip ? `ip:${caller.ip}` : '';
     // 我的设备、信任设备（设备码经信令验签）不受整机计数影响：别人刷满整机计数也锁不住本机主人
     const exempt = Boolean(caller.from && (isMyDevice(caller.from) || isTrusted(caller.from, caller.fp)));
-    const keys = (k) => [k, ipKey].filter((x, i, a) => x && a.indexOf(x) === i);
+    const keys = (k) => (exempt ? [k] : [k, ipKey]).filter((x, i, a) => x && a.indexOf(x) === i);
     return {
         check(key) {
             const results = [...keys(key).map((k) => lockout.check(k)), ...(exempt ? [] : [globalLockout.check('all')])];
@@ -2453,7 +2453,7 @@ function onSessionControl(entry, message) {
     if (message.type === 'win-rects') {
         const reply = (list) => entry.session.sendControl({ type: 'win-rects', list });
         const r = entry.rect;
-        if (!entry.session.mode || !r || !r.width || !r.height || typeof svc?.native?.windowRectQuiet !== 'function' || String(entry.screenId || '').startsWith('window:')) return reply([]);
+        if (entry.session.mode !== 'full' || !r || !r.width || !r.height || typeof svc?.native?.windowRectQuiet !== 'function' || String(entry.screenId || '').startsWith('window:')) return reply([]);
         return windowSources().then((sources) => {
             const out = [];
             for (const s of sources) {
