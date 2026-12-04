@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { relayOverTcp, applyPreset, QUALITY, pickSendCodec, withOpusDtx, createPortPredictor, lossRatio, RELAY_LOSS_LIMIT } from '../src/rtc.js';
+import { relayOverTcp, applyPreset, QUALITY, pickSendCodec, withOpusDtx, createPortPredictor, lossRatio, RELAY_LOSS_LIMIT, stunOnly } from '../src/rtc.js';
+
+test('stunOnly: upgrade restart gathers no relay candidates', () => {
+    const out = stunOnly([{ urls: ['stun:a:3478', 'turn:t:3478'], username: 'u', credential: 'c' }, { urls: 'turns:t:443' }, { urls: 'stun:b:3478' }]);
+    assert.deepEqual(out, [{ urls: ['stun:a:3478'] }, { urls: ['stun:b:3478'] }]);
+    assert.deepEqual(stunOnly([{ urls: ['turn:t'] }]), []);
+});
 
 test('relay over TCP keeps only TCP/TLS TURN urls and leaves STUN alone', () => {
     const out = relayOverTcp([{ urls: 'stun:a:3478' }, { urls: ['turn:t:3478?transport=udp', 'turn:t:3478?transport=tcp', 'turns:t:443?transport=tcp'], username: 'u', credential: 'c' }, { urls: ['turn:only-udp:3478'] }]);

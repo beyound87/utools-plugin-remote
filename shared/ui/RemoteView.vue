@@ -2300,7 +2300,7 @@ function dragBall(event) {
 
         <!-- 手机滚轮条：画面右侧一条细竖条，上下拖动 = 鼠标滚轮（不必记双指滚动），平时半透明不挡画面 -->
         <!-- 手机竖屏 + 触控板：画面下方的黑边当触控板用，左下角放鼠标左右键（像笔记本触控板：一指按住左键、另一指移动 = 拖动） -->
-        <div v-if="connected && portraitSheet && touchMode === 'trackpad' && !viewOnly && !menuOpen && !panel" class="mouse-keys">
+        <div v-if="connected && portraitSheet && touchMode === 'trackpad' && !viewOnly && !menuOpen && !panel" class="mouse-keys" :style="touch && keysBar ? { bottom: `calc(${(kbOffset || 0) + 60}px + env(safe-area-inset-bottom))` } : null">
             <button v-for="mb in [[0, '左键'], [2, '右键']]" :key="mb[0]" class="mk" :class="{ on: heldButtons.has(mb[0]) }" @pointerdown.prevent="mouseKey(mb[0], true, $event)" @pointerup="mouseKey(mb[0], false)" @pointercancel="mouseKey(mb[0], false)" @contextmenu.prevent>{{ tr(mb[1]) }}</button>
         </div>
         <KeyPad v-if="touch && keypadOn && connected && !viewOnly" :remote="remote" :active="!panel && !menuOpen" @close="keypadOn = false" />
@@ -2865,7 +2865,9 @@ button.route:hover { background: var(--surface-2); }
 .remote.portrait .twheel { top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); transform: none; right: 18px; } /* 放到画面下方黑边，不再盖住对方窗口右侧的滚动条 */
 .remote.portrait .privacy-chip, .remote.portrait .privacy-hint { top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); } /* 底部居中留给提示消息 */
 .remote.portrait .privacy-chip, .remote.portrait .privacy-hint { left: 12px; right: auto; transform: none; max-width: calc(100% - 90px); } /* 右下角留给悬浮球 */
-.remote.portrait .notice, .remote.portrait .view-only { bottom: calc(160px + env(safe-area-inset-bottom)); } /* 竖屏底部有鼠标键和隐私屏提示：提示消息放到它们上面 */
+.remote.portrait .xfer-chip { bottom: calc(136px + env(safe-area-inset-bottom)); } /* 底部是鼠标键（24~76px）和隐私屏提示（96px 起）：放到它们上方 */
+.remote.portrait .chat-chip { top: calc(56px + env(safe-area-inset-top)); bottom: auto; }
+.remote.portrait .notice, .remote.portrait .view-only { top: auto; bottom: calc(180px + env(safe-area-inset-bottom)); } /* 竖屏底部有鼠标键和隐私屏提示：提示消息放到它们上面 */
 .mouse-keys { position: absolute; left: 12px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 3; display: flex; gap: 8px; }
 .mk { width: 76px; height: 52px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 14px; background: rgba(30, 30, 40, 0.55); color: rgba(255, 255, 255, 0.85); font-size: 13px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .mk.on { background: var(--accent); border-color: var(--accent); color: #fff; }

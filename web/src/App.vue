@@ -25,22 +25,30 @@ const error = ref('');
 const remote = shallowRef(null);
 // 手机上传、接收文件时不让屏幕自动熄灭（熄屏后网页被挂起，传输会中断）；传完或页面切到后台即释放
 let transferWake = null;
-watch(
-    () => Boolean(remote.value?.state.transfers?.some((t) => ['queued', 'waiting', 'sending', 'receiving'].includes(t.state))),
-    async (busy) => {
-        if (busy && !transferWake && document.visibilityState === 'visible') {
-            try {
-                transferWake = await navigator.wakeLock?.request('screen');
-                transferWake?.addEventListener?.('release', () => (transferWake = null));
-            } catch {
-                /* 浏览器不支持或不允许 */
-            }
-        } else if (!busy && transferWake) {
-            transferWake.release().catch(() => {});
-            transferWake = null;
+let wakePending = false;
+const transferBusy = computed(() => Boolean(remote.value?.state.transfers?.some((t) => ['queued', 'waiting', 'sending', 'receiving'].includes(t.state))));
+async function syncTransferWake() {
+    const want = transferBusy.value && document.visibilityState === 'visible';
+    if (want && !transferWake && !wakePending && navigator.wakeLock) {
+        wakePending = true;
+        try {
+            const lock = await navigator.wakeLock.request('screen');
+            lock.addEventListener?.('release', () => transferWake === lock && (transferWake = null));
+            transferWake = lock;
+        } catch {
+            /* 浏览器不允许 */
+        } finally {
+            wakePending = false;
         }
+        if (!(transferBusy.value && document.visibilityState === 'visible')) syncTransferWake(); // 申请期间传完了或切到后台：按最新状态再对一次
+    } else if (!transferBusy.value && transferWake) {
+        const lock = transferWake;
+        transferWake = null;
+        lock.release().catch(() => {});
     }
-);
+}
+watch(transferBusy, syncTransferWake);
+document.addEventListener('visibilitychange', syncTransferWake); // 切回前台：浏览器已在后台自动释放，传输还没完就重新申请
 const touch = window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window;
 const darkQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
 const applied = ref(applyAppearance(store.appearance, darkQuery?.matches));

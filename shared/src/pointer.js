@@ -223,7 +223,13 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
                     navigator.vibrate?.(15);
                 }
             }, LONG_PRESS_MS);
-        } else if (t.length === 2 && touch) {
+        } else if (t.length === 2) {
+            // 两根手指同时落下（一个事件里就是两指）：没有单指阶段，按新的双指手势开始，不沿用上一次手势的残留状态
+            if (!touch || event.changedTouches.length >= 2) {
+                if (touch?.dragging) pushRelease(['u', 0]);
+                if (touch) clearTimeout(touch.timer);
+                touch = { startX: t[0].clientX, startY: t[0].clientY, startAt: Date.now(), moved: false, dragging: false, fingers: 2 };
+            }
             clearTimeout(touch.timer);
             if (touch.dragging) {
                 pushRelease(['u', 0]); // 单指拖动中加了第二根手指：改为双指手势，先松开左键

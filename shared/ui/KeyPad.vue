@@ -21,8 +21,8 @@ const CHOICES = [
 const LABEL = Object.fromEntries(CHOICES);
 // 默认布局：左下 WASD，右下空格 / Shift / 常用键（位置为屏幕宽高的百分比）
 const DEFAULT = [
-    { code: 'KeyW', x: 13, y: 50 }, { code: 'KeyA', x: 4, y: 70 }, { code: 'KeyS', x: 13, y: 70 }, { code: 'KeyD', x: 22, y: 70 },
-    { code: 'Space', x: 80, y: 72 }, { code: 'ShiftLeft', x: 68, y: 72 }, { code: 'KeyE', x: 80, y: 50 }, { code: 'KeyR', x: 90, y: 50 }, { code: 'Escape', x: 4, y: 28 }
+    { code: 'KeyW', x: 16, y: 50 }, { code: 'KeyA', x: 1, y: 70 }, { code: 'KeyS', x: 16, y: 70 }, { code: 'KeyD', x: 31, y: 70 },
+    { code: 'Space', x: 74, y: 72 }, { code: 'ShiftLeft', x: 54, y: 72 }, { code: 'KeyE', x: 72, y: 50 }, { code: 'KeyR', x: 86, y: 50 }, { code: 'Escape', x: 1, y: 28 }
 ];
 
 function load() {
@@ -106,7 +106,7 @@ function startEdit() {
             :key="i + k.code"
             class="kp-key"
             :class="{ on: held.has(k.code) }"
-            :style="{ left: k.x + '%', top: k.y + '%' }"
+            :style="{ left: `min(${k.x}%, calc(100% - 64px))`, top: `min(${k.y}%, calc(100% - 56px))` }"
             @pointerdown.prevent="editing ? drag(i, $event) : press(k.code, true, $event)"
             @pointerup="press(k.code, false)"
             @pointercancel="press(k.code, false)"

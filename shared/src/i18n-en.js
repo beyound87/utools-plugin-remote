@@ -1955,5 +1955,6 @@ export default {
     '（对方已最小化或关闭这个窗口）': '(Minimized or closed on the remote side) ',
     '{n} 个进行中 · 剩余 {size}': '{n} active · {size} left',
     '{n} 条记录': '{n} records',
-    '允许（仅查看）': 'Allow (view only)'
+    '允许（仅查看）': 'Allow (view only)',
+    '复制失败，请截图': 'Copy failed, take a screenshot'
 };

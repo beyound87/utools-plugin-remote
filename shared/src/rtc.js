@@ -249,6 +249,18 @@ export function relayOverTcp(iceServers) {
 }
 
 /**
+ * 只保留 STUN（去掉中继服务器）：走中继后后台找直连时用。
+ * 实测本机中继候选多达 50 个，乘以对方 40 多个候选，几千条线路排队，而已连通时浏览器每条线路要隔很久才试一次，
+ * 真正可能打通的“本机 ⇄ 对方预测端口”几乎轮不到。去掉本机中继候选后只剩几十条，几秒内就能试完。
+ * 对方的中继候选仍在：新线路找不到直连时也能经对方中继接上，旧线路在新线路接上前照常使用。
+ */
+export function stunOnly(iceServers) {
+    return (iceServers || [])
+        .map((server) => ({ urls: [].concat(server.urls || []).filter((u) => /^stuns?:/i.test(u)) }))
+        .filter((server) => server.urls.length);
+}
+
+/**
  * 合并中继服务器：配置了自备中继（国内服务器上自建的 TURN）时，只用自备的，不再用内置的 Cloudflare 中继
  * （内置中继从国内绕到海外、慢且按流量计费）；内置的 STUN 保留，直连、局域网照常优先
  */
@@ -458,6 +470,7 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
             return;
         }
         if (!ready || restarts >= 3) return giveUp();
+        restoreServers?.(); // 正在找直连（只用 STUN）时断了：恢复中继再找线路
         revertTcp(); // 只用 TCP 中继时线路断了：恢复原配置再找线路
         restarts += 1;
         restartIce();
@@ -512,6 +525,8 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
     });
 
     let upgradeTimer = null;
+    let restoreServers = null; // 找直连期间临时只用 STUN：恢复原配置
+    let restoreTimer = null;
     let relaySince = 0; // 这次走上中继的时刻（离开中继清零）
     let upgradeTries = 0; // 这次走中继期间已经试过几次找直连
     // 走中继后找直连的时间点（相对走上中继的时刻）：5 秒、20 秒、2 分钟、10 分钟，之后每 30 分钟（线路重启期间中继照常使用，画面不断）
@@ -530,7 +545,34 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
                 const due = UPGRADE_AT[upgradeTries] ?? 600000 + (upgradeTries - UPGRADE_AT.length + 1) * 1800000;
                 if (Date.now() - relaySince >= due && pc.connectionState === 'connected') {
                     upgradeTries += 1;
-                    if (await restartIce(true)) setTimeout(() => (restarting = false), 10000); // 回应丢失时也别卡住之后的恢复
+                    const before = pc.getConfiguration().iceServers || [];
+                    const lean = stunOnly(before);
+                    let swapped = false;
+                    if (lean.length) {
+                        try {
+                            pc.setConfiguration({ ...pc.getConfiguration(), iceServers: lean }); // 只影响这次重启收集的候选，当前线路不受影响
+                            swapped = true;
+                        } catch {
+                            /* 不支持就照旧 */
+                        }
+                    }
+                    const ok = await restartIce(true);
+                    if (ok) setTimeout(() => (restarting = false), 10000); // 回应丢失时也别卡住之后的恢复
+                    if (swapped) {
+                        const leanKey = JSON.stringify(lean);
+                        restoreServers = () => {
+                            restoreServers = null;
+                            clearTimeout(restoreTimer);
+                            try {
+                                // 期间换过配置（改用 TCP 中继等）就不覆盖
+                                if (JSON.stringify(pc.getConfiguration().iceServers || []) === leanKey) pc.setConfiguration({ ...pc.getConfiguration(), iceServers: before });
+                            } catch {
+                                /* 已关闭 */
+                            }
+                        };
+                        clearTimeout(restoreTimer);
+                        restoreTimer = setTimeout(() => restoreServers?.(), ok ? 20000 : 0);
+                    }
                 }
             }
             scheduleUpgrade();
@@ -833,10 +875,16 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
             const lines = [];
             let selected = null;
             report.forEach((s) => s.type === 'transport' && s.selectedCandidatePairId && (selected = s.selectedCandidatePairId));
-            report.forEach((s) => {
-                if (s.type !== 'candidate-pair') return;
-                lines.push(`${s.id === selected ? '★' : ' '} ${cand(report.get(s.localCandidateId))} ⇄ ${cand(report.get(s.remoteCandidateId))} ${s.state} 请求${s.requestsSent || 0}/回应${s.responsesReceived || 0}`);
-            });
+            const pairs = [];
+            report.forEach((s) => s.type === 'candidate-pair' && pairs.push(s));
+            const score = (s) => (s.id === selected ? 1e9 : 0) + (s.state === 'succeeded' ? 1e6 : 0) + (s.requestsReceived || 0) * 1000 + (s.responsesReceived || 0) * 100 + (s.requestsSent || 0);
+            const isRelay = (s) => report.get(s.localCandidateId)?.candidateType === 'relay';
+            const stateCount = {};
+            for (const s of pairs) stateCount[s.state] = (stateCount[s.state] || 0) + 1;
+            lines.push(`  共 ${pairs.length} 条：${Object.entries(stateCount).map(([k, v]) => k + ' ' + v).join('，')}；收到对方请求的 ${pairs.filter((s) => s.requestsReceived).length} 条`);
+            for (const s of pairs.filter((p) => p.id === selected || !isRelay(p)).sort((a, b) => score(b) - score(a))) {
+                lines.push(`${s.id === selected ? '★' : ' '} ${cand(report.get(s.localCandidateId))} ⇄ ${cand(report.get(s.remoteCandidateId))} ${s.state} 请求${s.requestsSent || 0}/回应${s.responsesReceived || 0}/收到${s.requestsReceived || 0}`);
+            }
             const locals = [];
             const remotes = [];
             report.forEach((s) => {

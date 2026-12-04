@@ -56,6 +56,30 @@ function posix() {
 }
 
 let keepAwakeWanted = false; // 助手重启后据此恢复
+/**
+ * 允许远程窗口弹出自己的子窗口（超级桌面的程序窗口、每块屏单独窗口、文件管理器弹出）。
+ * uTools 创建的窗口默认拦截 window.open（返回 null，界面提示“当前环境不允许弹出新窗口”）；
+ * 这里只放行空白页（由远程窗口自己写入内容、共用同一路画面），其他网址交给系统浏览器打开。
+ */
+function allowPopups(win) {
+    const contents = win && win.webContents;
+    if (!contents || typeof contents.setWindowOpenHandler !== 'function') return;
+    try {
+        contents.setWindowOpenHandler(({ url }) => {
+            if (!url || url === 'about:blank') return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, backgroundColor: '#000000' } };
+            if (/^https?:\/\//i.test(url)) {
+                try {
+                    U().shellOpenExternal?.(url);
+                } catch {
+                    /* 打不开就算了 */
+                }
+            }
+            return { action: 'deny' };
+        });
+    } catch {
+        /* 旧版 uTools：保持原样 */
+    }
+}
 function call(op, ...args) {
     if (isWindows) {
         if (!connection) {
@@ -241,7 +265,7 @@ function alive(win) {
 }
 
 const services = {
-    version: '0.5.64',
+    version: '0.5.65',
     /** 本机网卡地址指纹：换了网络时会变（远程期间据此通知控制端重新找线路） */
     netSignature() {
         const list = [];
@@ -801,6 +825,7 @@ const services = {
                     if (channel === 'uremote-child') dispatchChildMessage(args.length === 1 ? args[0] : args);
                 });
             }
+            if (page === 'session') allowPopups(win); // 超级桌面、每屏单独窗口、文件管理器弹出要用 window.open
             windows.set(id, win);
             watchClosed(id, win);
             if (contentProtection) protectedWindows.add(id);
@@ -846,6 +871,7 @@ const services = {
                     if (channel === 'uremote-child') dispatchChildMessage(args.length === 1 ? args[0] : args);
                 });
             }
+            if (page === 'session') allowPopups(win); // 超级桌面、每屏单独窗口、文件管理器弹出要用 window.open
             warm = { win, page, ready: false, timer: setTimeout(dropWarm, 120000) };
             return true;
         },

@@ -39,13 +39,27 @@ async function copyReport() {
         'nat=' + (r.nat || '') + ' multiExit=' + Boolean(r.multiExit) + ' ipv6=' + r.ipv6 + ' signalMs=' + r.signalMs + ' ip=' + ip,
         navigator.userAgent
     ];
+    const text = lines.join('\n');
+    let ok = false;
     try {
-        await navigator.clipboard.writeText(lines.join('\n'));
-        copied.value = true;
-        setTimeout(() => (copied.value = false), 2000);
+        await navigator.clipboard.writeText(text);
+        ok = true;
     } catch {
-        /* 不允许写剪贴板 */
+        // 不允许写剪贴板：退回旧的选中复制
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.style.cssText = 'position:fixed;left:-9999px;top:0';
+        document.body.appendChild(area);
+        area.select();
+        try {
+            ok = document.execCommand('copy');
+        } catch {
+            ok = false;
+        }
+        area.remove();
     }
+    copied.value = ok ? 'ok' : 'fail';
+    setTimeout(() => (copied.value = false), ok ? 2000 : 4000);
 }
 </script>
 
@@ -59,7 +73,7 @@ async function copyReport() {
             <b><i></i>{{ item.title }}</b>
             <p>{{ item.text }}</p>
         </div>
-        <button v-if="items.length && !running" class="btn soft sm copy-btn" @click="copyReport">{{ copied ? tr('已复制') : tr('复制诊断信息') }}</button>
+        <button v-if="items.length && !running" class="btn soft sm copy-btn" @click="copyReport">{{ copied === 'ok' ? tr('已复制') : copied === 'fail' ? tr('复制失败，请截图') : tr('复制诊断信息') }}</button>
         <p v-if="items.length && publicIp" class="hint">{{ tr('本机公网地址：') }}{{ publicIp }}</p>
     </div>
 </template>
