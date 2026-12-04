@@ -12,7 +12,7 @@ import { recent } from '@/stores/recent';
 import { entitlement } from '@/stores/entitlement';
 import { limitsFor } from '@uremote/shared/entitlement';
 import { formatDeviceCode, normalizeDeviceCode } from '@uremote/shared/identity';
-import { useHome, showToast, openMembership } from '@/useHome';
+import { useHome, showToast, openMembership, prewarmSession } from '@/useHome';
 
 const emit = defineEmits(['back']);
 const h = useHome();
@@ -190,7 +190,7 @@ function finishRename() {
                         <button v-for="r in notInBook" :key="r.code" class="btn sm" @click="edit({ code: r.code, name: r.name, group: '', note: '' }, true)">{{ r.name || formatDeviceCode(r.code) }}</button>
                     </template>
                 </div>
-                <div v-for="item in items" :key="item.code" class="item">
+                <div v-for="item in items" :key="item.code" class="item" @mouseenter="prewarmSession()">
                     <span class="ico" :class="{ on: online[item.code] }" :title="online[item.code] ? tr('在线') : tr('离线或未知')"><Icon name="monitor" size="18" /></span>
                     <span class="grow">
                         <b class="ellipsis">{{ item.name || formatDeviceCode(item.code) }}</b>

@@ -441,8 +441,17 @@ let rotateTimer = null;
 let skipRotateOnce = false; // 对方发起重启：这次结束不更换临时密码
 
 // ---------- 屏幕 ----------
+let screenSourceCache = null; // { at, list: Promise }
 async function screenSources() {
-    return ut.desktopCaptureSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+    if (screenSourceCache && Date.now() - screenSourceCache.at < 1000) return screenSourceCache.list;
+    const list = ut.desktopCaptureSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+    screenSourceCache = { at: Date.now(), list };
+    try {
+        return await list;
+    } catch (error) {
+        screenSourceCache = null; // 失败不缓存
+        throw error;
+    }
 }
 
 function displayFor(source) {

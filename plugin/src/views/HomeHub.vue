@@ -335,7 +335,7 @@ function statsText(s) {
                         </div>
                     </div>
                     <div v-if="hubList.length && hub.view === 'grid'" class="dev-grid">
-                        <div v-for="d in hubList" :key="'g' + d.code" class="dev-card" :class="{ off: !d.online }" role="button" tabindex="0" :title="`${nameOf(d)}：查看详情`" @click="selCode = d.code" @keydown.enter.self="selCode = d.code" @keydown.space.self.prevent="selCode = d.code">
+                        <div v-for="d in hubList" :key="'g' + d.code" class="dev-card" :class="{ off: !d.online }" role="button" tabindex="0" :title="`${nameOf(d)}：查看详情`" @mouseenter="d.online && prewarmSession()" @click="selCode = d.code" @keydown.enter.self="selCode = d.code" @keydown.space.self.prevent="selCode = d.code">
                             <span class="thumb" :class="[osMark(d.os), { shot: thumbs[d.code] }]" :style="thumbs[d.code] ? { backgroundImage: `url(${thumbs[d.code].img})` } : null"><span class="dot" :class="{ on: d.online, lan: d.lan }"></span></span>
                             <b class="ellipsis">{{ nameOf(d) }}</b>
                             <span class="card-foot">
@@ -345,7 +345,7 @@ function statsText(s) {
                         </div>
                     </div>
                     <div v-else-if="hubList.length" class="dev-list">
-                        <div v-for="d in hubList" :key="'l' + d.code" class="dev-row" :class="{ off: !d.online }" role="button" tabindex="0" @click="selCode = d.code" @keydown.enter.self="selCode = d.code" @keydown.space.self.prevent="selCode = d.code">
+                        <div v-for="d in hubList" :key="'l' + d.code" class="dev-row" :class="{ off: !d.online }" role="button" tabindex="0" @mouseenter="d.online && prewarmSession()" @click="selCode = d.code" @keydown.enter.self="selCode = d.code" @keydown.space.self.prevent="selCode = d.code">
                             <span class="dr-dot" :class="{ on: d.online, lan: d.lan }"></span>
                             <b class="ellipsis">{{ nameOf(d) }}</b>
                             <span class="mono dr-code">{{ h.formatDeviceCode(d.code) }}</span>
