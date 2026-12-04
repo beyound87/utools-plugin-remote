@@ -105,20 +105,23 @@ function createPuncher(opts = {}) {
                 socks.push(s);
             }
             const mapped = [];
-            // 依次查（并发会让映射端口交错），多线网络再用一个端口查另一个出口
             // 国内 STUN 偶尔不响应（实测有一次只查到了另一个出口）：第一个端口查不到就全部改用另一台
             let server = STUN_CN;
-            for (const s of socks) {
-                if (!(await resolve(server[0]))) break; // 解析不了 STUN 服务器（断网、DNS 被拦）：不再逐个空等
-                let r = await stun(s, server).catch(() => null);
-                if (!r && s === socks[0] && server === STUN_CN) {
+            if (await resolve(server[0])) {
+                let first = await stun(socks[0], server).catch(() => null);
+                if (!first) {
                     server = STUN_INTL;
-                    r = await stun(s, server).catch(() => null);
+                    first = await stun(socks[0], server).catch(() => null);
                 }
-                if (r && isPublicV4(r.ip)) mapped.push(r);
+                if (first && isPublicV4(first.ip)) mapped.push(first);
+                // 其余端口同时查（以前逐个查，STUN 偶尔丢包时累计要等二三十秒，对方等不及就判“没有响应”）；
+                // 并发查到的端口仍落在同一段里，预测按范围扫，不受先后顺序影响
+                const rest = await Promise.all(socks.slice(1).map((s) => stun(s, server).catch(() => null)));
+                for (const r of rest) if (r && isPublicV4(r.ip)) mapped.push(r);
+                // 多线网络：另一个端口查另一个出口
+                const other = await stun(socks[socks.length - 1], server === STUN_CN ? STUN_INTL : STUN_CN).catch(() => null);
+                if (other && isPublicV4(other.ip)) mapped.push(other);
             }
-            const intl = await stun(socks[socks.length - 1], STUN_INTL).catch(() => null);
-            if (intl && isPublicV4(intl.ip)) mapped.push(intl);
             return { nonce: nonce.toString('hex'), mapped: mapped.slice(0, 64), ...(allowPrivate ? { local: socks.map((x) => ({ ip: '127.0.0.1', port: x.address().port })) } : {}) };
         },
         /**

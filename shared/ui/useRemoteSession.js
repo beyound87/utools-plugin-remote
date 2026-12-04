@@ -1195,7 +1195,7 @@ export function useRemoteSession(options = {}) {
             const mine = await options.punch.prepare({ sockets: 24 });
             id = mine.id;
             const peerInfo = await new Promise((resolve, reject) => {
-                const timer = setTimeout(() => reject(new Error('对方没有响应（对方可能是旧版本）')), 20000);
+                const timer = setTimeout(() => reject(new Error('对方没有响应（对方可能是旧版本）')), 30000);
                 punchWaiter = { resolve: (v) => (clearTimeout(timer), resolve(v)), reject: (e) => (clearTimeout(timer), reject(e)) };
                 session.sendControl({ type: 'punch', step: 'prepare', info: mine.info });
             });
