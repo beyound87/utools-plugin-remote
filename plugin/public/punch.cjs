@@ -39,7 +39,14 @@ function parseStun(msg) {
 }
 
 let allowPrivate = false; // 仅本机自测用
-const isPublicV4 = (ip) => allowPrivate || /^\d+\.\d+\.\d+\.\d+$/.test(ip) && !/^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip);
+const net = require('net');
+const isPublicV4 = (ip) =>
+    typeof ip === 'string' &&
+    net.isIPv4(ip) &&
+    !ip.split('.').some((p) => p.length > 1 && p.startsWith('0')) && // 不接受带前导 0 的写法（可能被当成八进制）
+    (allowPrivate || !/^(22[4-9]|2[3-5]\d)\./.test(ip)) && // 组播、保留、广播
+    (allowPrivate || !/^(192\.0\.0\.|198\.1[89]\.)/.test(ip)) &&
+    (allowPrivate || (/^\d+\.\d+\.\d+\.\d+$/.test(ip) && !/^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip)));
 
 /**
  * @param {{ sockets?: number }} [opts]
@@ -71,8 +78,14 @@ function createPuncher(opts = {}) {
         done = { ms: Date.now() - startAt, how, localPort: sock.address().port, remote: `${rinfo.address}:${rinfo.port}` };
         onDone?.(done);
     }
+    const resolved = new Map();
+    function resolve(host) {
+        if (!resolved.has(host)) resolved.set(host, Promise.race([dns.lookup(host, { family: 4 }).then((r) => r.address), new Promise((r) => setTimeout(() => r(null), 2000))]).catch(() => null));
+        return resolved.get(host);
+    }
     async function stun(sock, [host, port], timeout = 1500) {
-        const { address } = await dns.lookup(host, { family: 4 });
+        const address = await resolve(host);
+        if (!address) return null;
         return new Promise((resolve) => {
             const timer = setTimeout(() => ((sock.stunWaiter = null), resolve(null)), timeout);
             sock.stunWaiter = (r) => (clearTimeout(timer), (sock.stunWaiter = null), resolve(r));
@@ -94,6 +107,7 @@ function createPuncher(opts = {}) {
             const mapped = [];
             // 依次查（并发会让映射端口交错），多线网络再用一个端口查另一个出口
             for (const s of socks) {
+                if (!(await resolve(STUN_CN[0]))) break; // 解析不了 STUN 服务器（断网、DNS 被拦）：不再逐个空等
                 const r = await stun(s, STUN_CN).catch(() => null);
                 if (r && isPublicV4(r.ip)) mapped.push(r);
             }
@@ -108,7 +122,12 @@ function createPuncher(opts = {}) {
         start(peer, durationMs = 10000) {
             if (!peer || typeof peer.nonce !== 'string' || !/^[0-9a-f]{16}$/.test(peer.nonce)) return Promise.resolve(null);
             peerNonce = Buffer.from(peer.nonce, 'hex');
-            const endpoints = (Array.isArray(peer.mapped) ? peer.mapped : []).filter((e) => e && isPublicV4(e.ip) && Number.isInteger(e.port) && e.port > 0 && e.port < 65536).slice(0, 64);
+            // 对方最多 2 个出口 IP、64 个端口；扫描目标最多 600 个（约 0.5 秒扫一轮）
+            const ips = [];
+            const endpoints = (Array.isArray(peer.mapped) ? peer.mapped : [])
+                .filter((e) => e && isPublicV4(e.ip) && Number.isInteger(e.port) && e.port > 0 && e.port < 65536)
+                .filter((e) => ips.includes(e.ip) || (ips.length < 2 && ips.push(e.ip)))
+                .slice(0, 64);
             if (!endpoints.length || !socks.length) return Promise.resolve(null);
             // 预测端口：对方每个出口 IP 上，已见到的端口及其后（对方的端口按顺序分配：开完端口再往外发，会落在已见端口之后）
             const byIp = new Map();
@@ -120,7 +139,7 @@ function createPuncher(opts = {}) {
                 let lo = sorted[0];
                 for (let i = 0; i < sorted.length; i++) {
                     if (i === sorted.length - 1 || sorted[i + 1] - sorted[i] > 256) {
-                        for (let p = lo; p <= Math.min(65535, sorted[i] + 64); p++) predicted.push([ip, p]);
+                        for (let p = lo; p <= Math.min(65535, sorted[i] + 64) && predicted.length < 600; p++) predicted.push([ip, p]);
                         lo = sorted[i + 1];
                     }
                 }
@@ -134,9 +153,12 @@ function createPuncher(opts = {}) {
                     resolve(result);
                 };
                 onDone = (r) => setTimeout(() => stop(r), 300); // 稍等一下，让应答也送到对方
-                // 每个端口都往对方所有已见地址发（对方若是“容易直连”型，这就够了）
+                // 每个端口只往对方的同一个地址（对方第一个端口的映射）发：对方若是“容易直连”型，这就能通；
+                // 自己若是严格型，每个端口只新开一个映射，新端口紧跟在已见端口之后，对方的预测扫描才扫得到
+                // （以前往对方所有地址发，严格型一侧一下新开几百个端口，远超对方的预测范围）
+                const target = endpoints[0];
                 timers.push(setInterval(() => {
-                    for (const s of socks) for (const e of endpoints) s.send(probe, e.port, e.ip);
+                    for (const s of socks) s.send(probe, target.port, target.ip);
                 }, 200));
                 // 第一个端口往对方的预测端口扫（对方是严格型时靠这个撞上它新开的端口）
                 let cursor = 0;
@@ -193,4 +215,4 @@ const api = {
     }
 };
 
-module.exports = { createPuncher, parseStun, api, _testAllowPrivate: (on) => (allowPrivate = Boolean(on)) };
+module.exports = { createPuncher, parseStun, api, isPublicV4, _testAllowPrivate: (on) => (allowPrivate = Boolean(on)) };

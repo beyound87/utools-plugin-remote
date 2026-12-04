@@ -250,7 +250,7 @@ const menuOpen = ref(false);
 const panel = ref(''); // '' | 'screens' | 'keys' | 'text' | 'files' | 'clipboard'
 // 防窥未设置提示（参考 UU）：连上 Windows 电脑、完全控制、没开隐私屏也没设自动开启时显示；点“去设置”跳到设置项
 const privacyHintClosed = ref(false);
-const showPrivacyHint = computed(() => connected.value && state.value.platform === 'win32' && state.value.mode === 'full' && !viewOnly.value && state.value.perms?.input !== false && viewPrefs.privacyHint !== false && !viewPrefs.autoPrivacy && !state.value.privacy && !privacyHintClosed.value && !panel.value); // 打开面板时先收起，免得叠在一起
+const showPrivacyHint = computed(() => connected.value && state.value.platform === 'win32' && state.value.mode === 'full' && !viewOnly.value && state.value.perms?.input !== false && viewPrefs.privacyHint !== false && !viewPrefs.autoPrivacy && !state.value.privacy && !privacyHintClosed.value && !panel.value && !keypadOn.value); // 打开面板、游戏按键时先收起，免得叠在一起
 // 提示条盖在画面上方：显示 10 秒后自动收起（本次连接不再出现），免得挡住对方屏幕顶部（手机上尤其明显）
 let privacyHintTimer = null;
 onMounted(() => {
@@ -2926,7 +2926,7 @@ button.route:hover { background: var(--surface-2); }
 .remote.sheet-mode:not(.portrait) .panel::before { display: none; }
 @keyframes sheet-left { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .ball { opacity: 0.9; transition: opacity 0.3s; }
-.twheel { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: space-between; width: 30px; height: 150px; padding: 6px 0; border-radius: 15px; background: rgba(20, 20, 30, 0.38); color: rgba(255, 255, 255, 0.85); touch-action: none; opacity: 0.55; transition: opacity 0.2s, background 0.2s; }
+.twheel { position: absolute; right: calc(6px + env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: space-between; width: 30px; height: 150px; padding: 6px 0; border-radius: 15px; background: rgba(20, 20, 30, 0.38); color: rgba(255, 255, 255, 0.85); touch-action: none; opacity: 0.55; transition: opacity 0.2s, background 0.2s; }
 .remote.portrait video.screen:not(.fill) { object-position: 50% 0%; } /* 竖屏画面靠上（指针换算按 object-position 计算，见 pointer.js contentRect） */
 .remote[data-style='console'] .twheel { right: 64px; } /* 右侧有竖排工具条：滚轮条让到它左边 */
 .remote.portrait .twheel { top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); transform: none; right: 18px; } /* 放到画面下方黑边，不再盖住对方窗口右侧的滚动条 */
@@ -2935,7 +2935,7 @@ button.route:hover { background: var(--surface-2); }
 .remote.portrait .xfer-chip { bottom: calc(136px + env(safe-area-inset-bottom)); } /* 底部是鼠标键（24~76px）和隐私屏提示（96px 起）：放到它们上方 */
 .remote.portrait .chat-chip { top: calc(56px + env(safe-area-inset-top)); bottom: auto; }
 .remote.portrait .notice, .remote.portrait .view-only { top: auto; bottom: calc(180px + env(safe-area-inset-bottom)); } /* 竖屏底部有鼠标键和隐私屏提示：提示消息放到它们上面 */
-.mouse-keys { position: absolute; left: 12px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 3; display: flex; gap: 8px; }
+.mouse-keys { position: absolute; left: calc(12px + env(safe-area-inset-left)); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 3; display: flex; gap: 8px; }
 .mk { width: 76px; height: 52px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 14px; background: rgba(30, 30, 40, 0.55); color: rgba(255, 255, 255, 0.85); font-size: 13px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .mk.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .twheel i { flex: 1; width: 3px; margin: 6px 0; border-radius: 2px; background: rgba(255, 255, 255, 0.45); }
@@ -2996,7 +2996,7 @@ button.route:hover { background: var(--surface-2); }
 .chat-input { margin-top: 6px; }
 .chat-chip { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 4; max-width: min(420px, 90%); padding: 8px 14px; border: 0; border-radius: var(--radius); background: rgba(20, 20, 30, 0.9); color: #fff; font-size: 13px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .remote[data-style='console'] .rec-chip { left: 180px; } /* 避开左上角的性能信息 */
-.rec-chip { position: absolute; left: 12px; top: 12px; z-index: 3; padding: 6px 12px; border: 0; border-radius: var(--radius-pill); background: rgba(220, 38, 38, 0.92); color: #fff; font-size: 12px; cursor: pointer; }
+.rec-chip { position: absolute; left: calc(12px + env(safe-area-inset-left)); top: calc(12px + env(safe-area-inset-top)); z-index: 3; padding: 6px 12px; border: 0; border-radius: var(--radius-pill); background: rgba(220, 38, 38, 0.92); color: #fff; font-size: 12px; cursor: pointer; }
 .perm-off { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 18px; text-align: center; }
 .perm-off-icon { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-2, rgba(127, 127, 127, 0.12)); color: var(--text-2); }
 .perm-off b { font-size: 14px; }
@@ -3139,8 +3139,8 @@ button.route:hover { background: var(--surface-2); }
 .tier { font-style: normal; margin-left: 6px; padding: 1px 6px; border-radius: var(--radius-pill); background: linear-gradient(135deg, #f59e0b, #f97316); color: #fff; font-size: 10px; font-weight: 600; vertical-align: 1px; }
 .recovering { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: var(--radius); background: rgba(20, 20, 30, 0.9); color: #fff; font-size: 12px; }
 .spinner.small { width: 14px; height: 14px; border-width: 2px; }
-.zoom-chip { position: absolute; right: 12px; bottom: 12px; z-index: 3; padding: 8px 12px; border: 0; border-radius: var(--radius-pill); background: rgba(20, 20, 30, 0.88); color: #fff; font-size: 12px; }
-.xfer-chip { position: absolute; left: 12px; bottom: 12px; z-index: 3; padding: 8px 12px; border: 0; border-radius: var(--radius-pill); background: rgba(20, 20, 30, 0.88); color: #fff; font-size: 12px; cursor: pointer; touch-action: none; }
+.zoom-chip { position: absolute; right: calc(12px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 3; padding: 8px 12px; border: 0; border-radius: var(--radius-pill); background: rgba(20, 20, 30, 0.88); color: #fff; font-size: 12px; }
+.xfer-chip { position: absolute; left: calc(12px + env(safe-area-inset-left)); bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 3; padding: 8px 12px; border: 0; border-radius: var(--radius-pill); background: rgba(20, 20, 30, 0.88); color: #fff; font-size: 12px; cursor: pointer; touch-action: none; }
 .pad { padding: 4px 8px; line-height: 1.6; }
 .xfer { padding: 8px; border-top: 1px solid var(--border); }
 .xfer .dir { color: var(--accent); font-weight: 700; }

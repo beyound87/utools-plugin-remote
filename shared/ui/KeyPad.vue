@@ -133,15 +133,15 @@ function startEdit() {
 </template>
 
 <style scoped>
-.keypad { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.keypad { position: absolute; inset: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); z-index: 4; pointer-events: none; } /* 横屏刘海处不放按键 */
 .kp-key { position: absolute; pointer-events: auto; min-width: 50px; height: 50px; padding: 0 10px; transform: translate(0, 0); border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 50%; background: rgba(20, 20, 30, 0.42); color: #fff; font-size: 14px; font-weight: 600; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .kp-key.on { background: var(--accent); border-color: var(--accent); }
 .editing .kp-key { border-style: dashed; background: rgba(20, 20, 30, 0.6); }
 .kp-del { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; background: var(--danger); color: #fff; font-style: normal; font-size: 13px; line-height: 20px; }
 .kp-bar { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; pointer-events: auto; }
-.kp-tool { height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-pill); background: rgba(20, 20, 30, 0.7); color: #fff; font-size: 12px; }
+.kp-tool { height: 38px; padding: 0 14px; border: 0; border-radius: var(--radius-pill); background: rgba(20, 20, 30, 0.7); color: #fff; font-size: 12px; }
 .kp-tool.primary { background: var(--accent); }
-.kp-pick { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); width: min(92%, 420px); max-height: 50%; overflow: auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); pointer-events: auto; }
+.kp-pick { position: absolute; top: calc(54px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(92%, 420px); max-height: 50%; overflow: auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); pointer-events: auto; }
 .kp-choice { min-width: 44px; height: 36px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); color: var(--text); font-size: 13px; }
 .kp-hint { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: var(--radius-pill); background: rgba(20, 20, 30, 0.75); color: #fff; font-size: 12px; white-space: nowrap; pointer-events: none; }
 </style>

@@ -786,7 +786,7 @@ function toNative(entry, events, rect) {
     return out;
 }
 
-async function applyInput(sid, events) {
+async function applyInput(sid, events) { // 调用处已按到达顺序串行（inputChain）
     const entry = sessions.get(sid);
     if (!entry || !svc?.native?.supported) return;
     entry.lastInputAt = Date.now();
@@ -810,7 +810,7 @@ async function applyInput(sid, events) {
         if (r && (!entry.rect || r.x !== entry.rect.x || r.y !== entry.rect.y || r.width !== entry.rect.width || r.height !== entry.rect.height)) entry.rect = r;
     }
     if (!entry.rect) entry.rect = await physicalRect(entry.screenId);
-    if (!sessions.has(entry.sid) || controlled.paused || localDecisionPending()) return; // 等窗口位置期间会话结束、本机暂停或弹出确认：不再注入
+    if (!sessions.has(entry.sid) || controlled.paused || localDecisionPending()) return void (sessions.has(entry.sid) && releaseInput(entry)); // 等窗口位置期间会话结束、本机暂停或弹出确认：不再注入（按住的先抬起）
     try {
         const native = toNative(entry, events, entry.rect);
         yieldBarFor(native); // 先让开再注入：移入后立刻点击也不落在提示条上
@@ -1271,7 +1271,8 @@ function createSessionFiles(entry) {
             // 文件夹同步（标签 sync-…）：替换同名文件，需对方有同步权益
             // 只在对方允许浏览、明确指定了文件夹时才替换；发到接收目录的一律按本机的“同名文件”设置（跳过 / 改名不覆盖）
             const replace = Boolean(dir) && typeof tag === 'string' && tag.startsWith('sync-') && tierHas(effectiveTier(entry), 'folderSync');
-            const policy = dir && conflict ? conflict : settings.fileConflict; // 走到这里且有 dir 说明对方有浏览权限（上面已检查）
+            // 对方在文件管理里逐个选好的同名处理：改名、跳过都采纳；“覆盖”不可恢复，只在本机设置为“每次询问”或“覆盖”时采纳
+            const policy = dir && (conflict === 'rename' || conflict === 'skip' || (conflict === 'overwrite' && ['ask', 'overwrite'].includes(settings.fileConflict))) ? conflict : settings.fileConflict;
             const { token, offset } = svc.files.openSink(target, name, size, rel, key, replace, mtime || 0, policy);
             return {
                 write: (data) => svc.files.write(token, data),
@@ -2377,11 +2378,12 @@ function addOpsLog(entry, text) {
     notify(`${entry.caller?.name || '对方'}：${text}`);
 }
 
-/** 打洞测试（只测量，不承载画面）：每个远程最多每分钟一次 */
+let lastPunchAt = 0;
+/** 打洞测试（只测量，不承载画面）：所有远程合计每分钟最多一次 */
 async function punchTest(entry, message) {
     const send = (data) => entry.session.sendControl({ type: 'punch', ...data });
-    if (!svc?.punch || entry.session.mode !== 'full' || Date.now() - (entry.punchAt || 0) < 60000) return send({ step: 'result', ok: false, reason: '暂不可用' });
-    entry.punchAt = Date.now();
+    if (!svc?.punch || entry.session.mode !== 'full' || Date.now() - lastPunchAt < 60000) return send({ step: 'result', ok: false, reason: '暂不可用' });
+    lastPunchAt = Date.now(); // 全局：所有远程合计每分钟最多一次
     let id = null;
     try {
         const prepared = await svc.punch.prepare({ sockets: 24 });

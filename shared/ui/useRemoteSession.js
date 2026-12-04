@@ -1201,13 +1201,23 @@ export function useRemoteSession(options = {}) {
             });
             const result = await options.punch.start(id, peerInfo, 10000);
             id = null;
-            state.punch = { ...state.punch, state: 'done', ok: Boolean(result), ms: result?.ms || 0, how: result?.how || '', mine: (mine.info?.mapped || []).length, theirs: (peerInfo?.mapped || []).length };
+            state.punch = { ...state.punch, state: 'done', ok: Boolean(result), ms: result?.ms || 0, how: result?.how || '', mine: (mine.info?.mapped || []).length, theirs: (peerInfo?.mapped || []).length, mineRange: portRanges(mine.info?.mapped), theirRange: portRanges(peerInfo?.mapped) };
         } catch (error) {
             if (id) options.punch.close(id);
             state.punch = { ...state.punch, state: 'failed', reason: error.message };
         } finally {
             punchWaiter = null;
         }
+    }
+    /** 端口映射概况（排查用，IP 只留前两段）：如 "113.98.x.x 52605~52630 / 114.112.x.x 4806~4823" */
+    function portRanges(list) {
+        const by = new Map();
+        for (const e of Array.isArray(list) ? list : []) {
+            if (!e || typeof e.ip !== 'string' || !Number.isInteger(e.port)) continue;
+            const ip = e.ip.replace(/^(d+.d+)..*/, '$1.x.x');
+            by.set(ip, [...(by.get(ip) || []), e.port]);
+        }
+        return [...by].map(([ip, ports]) => `${ip} ${Math.min(...ports)}~${Math.max(...ports)}（${ports.length}）`).join(' / ');
     }
     function onPunchMessage(message) {
         if (message.step === 'info') punchWaiter?.resolve(message.info);
@@ -1222,7 +1232,7 @@ export function useRemoteSession(options = {}) {
         if (p.state === 'running') return '打洞测试：进行中…';
         if (p.state === 'failed') return `打洞测试：没测成（${p.reason}）`;
         const peer = p.peer ? `；对方：${p.peer.ok ? `打通（${(p.peer.ms / 1000).toFixed(1)} 秒）` : '没打通'}` : '';
-        return `打洞测试：${p.ok ? `打通（${(p.ms / 1000).toFixed(1)} 秒，${p.how === 'in' ? '收到对方探测' : '收到对方应答'}）` : '10 秒内没打通'}；本机端口映射 ${p.mine} 个、对方 ${p.theirs} 个${peer}`;
+        return `打洞测试：${p.ok ? `打通（${(p.ms / 1000).toFixed(1)} 秒，${p.how === 'in' ? '收到对方探测' : '收到对方应答'}）` : '10 秒内没打通'}；本机端口映射 ${p.mine} 个、对方 ${p.theirs} 个${peer}；本机 ${p.mineRange || '-'}；对方 ${p.theirRange || '-'}`;
     }
 
     function resetSessionState() {

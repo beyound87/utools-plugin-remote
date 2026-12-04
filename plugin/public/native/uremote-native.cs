@@ -50,8 +50,12 @@ public static class UrNative
         const uint SDC_APPLY = 0x80, SDC_TOPOLOGY_CLONE = 0x2, SDC_TOPOLOGY_EXTEND = 0x4;
         uint topology = mode == "clone" ? SDC_TOPOLOGY_CLONE : mode == "extend" ? SDC_TOPOLOGY_EXTEND : 0;
         if (topology == 0) return false;
-        return SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero, SDC_APPLY | topology) == 0;
+        bool ok = SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero, SDC_APPLY | topology) == 0;
+        if (ok) clonedByUs = mode == "clone";
+        return ok;
     }
+    static volatile bool clonedByUs;
+    static void RestoreTopology() { if (clonedByUs) { try { DisplayTopology("extend"); } catch { } } }
 
     // 单窗口共享：窗口可见区域（物理像素，不含阴影）；最小化时先还原
     static object WindowRect(long handle) {
@@ -135,7 +139,22 @@ public static class UrNative
     static bool touchReady;
     static readonly Dictionary<int, POINT> touches = new Dictionary<int, POINT>();
     /** events：[id, phase, x, y]（物理像素） */
+    static readonly object TouchLock = new object();
+    static void ReleaseTouches() {
+        lock (TouchLock) {
+            if (!touchReady || touches.Count == 0) return;
+            try {
+                var frame = new List<POINTER_TOUCH_INFO>();
+                foreach (var kv in touches) frame.Add(Contact(kv.Key, kv.Value, 0x40000)); // 全部抬起
+                InjectTouchInput((uint)frame.Count, frame.ToArray());
+            } catch { }
+            touches.Clear();
+        }
+    }
     static bool Touch(List<object[]> events) {
+        lock (TouchLock) return TouchLocked(events);
+    }
+    static bool TouchLocked(List<object[]> events) {
         if (!touchReady) touchReady = InitializeTouchInjection(10, 1 /* TOUCH_FEEDBACK_DEFAULT */);
         if (!touchReady) return false;
         bool ok = true;
@@ -146,6 +165,7 @@ public static class UrNative
             foreach (var kv in touches) if (kv.Key != id) frame.Add(Contact(kv.Key, kv.Value, 0x20000 | 0x2 | 0x4)); // 其他手指：保持按住
             int flags = phase == 0 ? (0x10000 | 0x2 | 0x4) : phase == 1 ? (0x20000 | 0x2 | 0x4) : 0x40000;
             if (phase != 0 && !touches.ContainsKey(id)) continue;
+            if (phase == 0 && !touches.ContainsKey(id) && touches.Count >= 10) continue; // 最多 10 个接触点
             frame.Add(Contact(id, p, flags));
             if (phase == 2) touches.Remove(id); else touches[id] = p;
             ok &= InjectTouchInput((uint)frame.Count, frame.ToArray());
@@ -496,7 +516,7 @@ public static class UrNative
         helperMutex = new Mutex(true, "Local\\uRemote.NativeHelper." + pipeName, out created);
         if (!created) return;
         InitCursors();
-        AppDomain.CurrentDomain.ProcessExit += (s, e) => { ReleaseAllHeld(); lock (CursorLock) RestoreCursor(true); };
+        AppDomain.CurrentDomain.ProcessExit += (s, e) => { ReleaseAllHeld(); ReleaseTouches(); RestoreTopology(); lock (CursorLock) RestoreCursor(true); };
         WatchOwner(ownerPid);
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
@@ -628,6 +648,7 @@ public static class UrNative
         finally
         {
             ReleaseHeld(held); // 连接断开：这条连接按下的键、鼠标键全部抬起
+            ReleaseTouches(); // 以及按在屏上的手指
             lock (HeldLock) AllHeld.Remove(held);
             try { server.Dispose(); } catch { }
         }
