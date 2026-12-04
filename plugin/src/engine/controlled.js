@@ -1097,6 +1097,7 @@ function handleBrowse(entry, message) {
         if (message.type === 'fs-trash') {
             const names = Array.isArray(message.names) ? message.names.filter((n) => typeof n === 'string').slice(0, 200) : [];
             if (!names.length || !svc.browse.trash) return reply({ ok: false, error: '没有要删除的文件' });
+            act(entry, 'trash', names.length);
             (async () => {
                 let done = 0;
                 let error = '';
@@ -1134,6 +1135,7 @@ function handleBrowse(entry, message) {
             const rel = typeof message.rel === 'string' ? message.rel.slice(0, 1000) : ''; // 与接收端相对路径上限一致
             if (typeof message.path !== 'string' || !svc.browse.canRead?.(message.path)) return reply({ ok: false, error: '出于安全考虑，这个位置不能远程访问（密钥、浏览器配置、uTools 数据等）' });
             const count = sendFilesToSession(entry, [{ path: message.path, rel, tag }]);
+            if (count) act(entry, 'filesOut', count);
             return reply({ ok: count > 0, error: count ? '' : entry.files?.active() >= 200 ? '同时排队的文件太多（最多 200 个），请等前面的传完再下载' : '无法读取该文件' });
         }
         if (message.type === 'fs-list') {
@@ -1290,6 +1292,7 @@ function createSessionFiles(entry) {
             if (purpose === 'clipboard-files') return entryPerms(entry).clipboard ? clipboardFilesSink(entry, { name, size, rel }) : null;
             if (purpose === 'print') return printSink(entry, { name, size });
             if (!entryPerms(entry).files) throw new Error('对方没有允许传输文件');
+            act(entry, 'filesIn');
             if (!svc?.files) return null;
             // 文件管理器上传到指定文件夹（必须是已存在的文件夹）；否则放进接收目录
             if (dir && !entryPerms(entry).browse) throw new Error('对方没有允许浏览文件，只能发到接收目录');
@@ -2337,6 +2340,7 @@ function handleOps(entry, message) {
     entry.lastActiveAt = Date.now(); // 命令行、任务管理器的操作也算在用（空闲断开）
     if (message.type === 'shell-open') {
         entry.shells = entry.shells || new Set();
+        act(entry, 'shell');
         try {
             // 输出限速：每秒最多约 256KB（cat 大文件、ping -t 之类刷屏时不挤占键鼠和控制消息），超出部分省略并提示
             const budget = { at: Date.now(), used: 0, dropped: 0, timer: null };
@@ -2397,10 +2401,20 @@ function handleOps(entry, message) {
         svc.ops.kill(Number(message.pid), String(message.name || '')).then(() => {
             reply({ type: 'proc-result', req, ok: true, killed: Number(message.pid) });
             addOpsLog(entry, `结束进程 ${String(message.name || '').slice(0, 60)}（${Number(message.pid)}）`);
+            act(entry, 'kill');
         }).catch((error) => reply({ type: 'proc-result', req, ok: false, error: error.message || '结束进程失败' }));
     }
 }
 /** 运维操作记录：被控提示条通知（结束进程属于敏感操作） */
+/** 记一笔对方做过的事（写进连接记录的摘要） */
+function act(entry, key, n = 1) {
+    entry.acts = entry.acts || {};
+    entry.acts[key] = (entry.acts[key] || 0) + n;
+}
+function actsText(entry) {
+    const a = entry.acts || {};
+    return [a.filesIn && `传入 ${a.filesIn} 个文件`, a.filesOut && `取走 ${a.filesOut} 个文件`, a.trash && `删除 ${a.trash} 项（回收站）`, a.shell && '打开过命令行', a.kill && `结束 ${a.kill} 个进程`, a.launch && `打开 ${a.launch} 次系统工具`].filter(Boolean).join('、');
+}
 function addOpsLog(entry, text) {
     notify(`${entry.caller?.name || '对方'}：${text}`);
 }
@@ -2512,6 +2526,7 @@ function onSessionControl(entry, message) {
         // 快速打开系统工具（白名单）：需完全控制且允许键鼠操作
         const reply = (ok, error = '') => entry.session.sendControl({ type: 'launch', ok, app: String(message.app || '').slice(0, 20), error });
         if (entry.session.mode !== 'full' || controlled.paused || !entryPerms(entry).input) return reply(false, '对方没有允许操作');
+        act(entry, 'launch');
         try {
             svc?.ops?.launch(String(message.app || ''));
             entry.lastActiveAt = Date.now();
@@ -2598,7 +2613,7 @@ async function finishSession(sid, reason) {
     broadcastPeers();
     iceBySid.delete(sid);
     callerBySid.delete(sid);
-    addLog({ ...entry.caller, mode: entry.mode, kind: entry.share ? 'share' : entry.authId === 'switch' ? 'switch' : entry.kind, share: entry.share || '', broadcast: Boolean(entry.broadcast), startedAt: entry.startedAt, reason, routes: entry.routes });
+    addLog({ ...entry.caller, mode: entry.mode, kind: entry.share ? 'share' : entry.authId === 'switch' ? 'switch' : entry.kind, share: entry.share || '', broadcast: Boolean(entry.broadcast), startedAt: entry.startedAt, reason, routes: entry.routes, acts: actsText(entry) });
     releaseInput(entry);
     entry.files?.close();
     for (const close of entry.readers) close();

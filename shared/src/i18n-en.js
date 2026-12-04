@@ -2001,5 +2001,6 @@ export default {
     '换成常用的按键布局，再拖动微调': 'Switch to a common layout, then drag to fine-tune',
     '模板：': 'Layout: ',
     '换个模板': 'Layouts',
-    '20 秒内没打通': 'Not through within 20 s'
+    '20 秒内没打通': 'Not through within 20 s',
+    '这次：': 'This time: '
 };

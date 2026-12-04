@@ -347,8 +347,8 @@ function exportLog() {
         const text = String(v ?? '');
         return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
     };
-    const rows = [['时间', '设备名称', '设备码', '结果', '时长（分钟）', '位置', 'IP', '线路', '共享', '结束原因']];
-    for (const r of connlog.log) rows.push([new Date(r.at).toLocaleString(), r.name, r.from, r.result, r.seconds ? Math.ceil(r.seconds / 60) : '', localizeLocation(r.loc), r.ip, r.route, r.share, r.end]);
+    const rows = [['时间', '设备名称', '设备码', '结果', '时长（分钟）', '位置', 'IP', '线路', '共享', '结束原因', '做了什么']];
+    for (const r of connlog.log) rows.push([new Date(r.at).toLocaleString(), r.name, r.from, r.result, r.seconds ? Math.ceil(r.seconds / 60) : '', localizeLocation(r.loc), r.ip, r.route, r.share, r.end, r.acts || '']);
     try {
         const file = services?.saveText?.(`uRemote连接记录-${new Date().toISOString().slice(0, 10)}.csv`, rows.map((r) => r.map(esc).join(',')).join('\r\n'));
         if (file) showToast('已导出连接记录');
@@ -901,6 +901,7 @@ const hoursText = computed(() => {
                             <span class="tag">{{ tr(r.result) }}</span>
                         </div>
                         <div class="hint">{{ new Date(r.at).toLocaleString() }}{{ r.seconds ? tr(' · 时长 {n} 分钟', { n: Math.ceil(r.seconds / 60) }) : '' }}{{ r.loc ? ` · ${localizeLocation(r.loc)}` : '' }}{{ r.ip ? ` · ${r.ip}` : '' }}{{ r.count > 1 ? tr(' · 共 {n} 次', { n: r.count }) : '' }}{{ r.route ? tr(' · 线路：{v}', { v: tr(r.route) }) : '' }}{{ r.share ? tr(' · 共享：{v}', { v: r.share }) : '' }}{{ r.end ? ` · ${tr(r.end)}` : '' }}</div>
+                        <div v-if="r.acts" class="hint">{{ tr('这次：') }}{{ r.acts }}</div>
                         <div v-if="!r.from && r.ip && !isPrivateIp(r.ip) && !isBlocked('', r.ip)" class="row acts">
                             <button class="btn soft warn-text sm" :title="tr('对方没有带设备身份：按这个 IP 拒绝 7 天（IP 可能变化，也可能是多人共用的出口）')" @click="blockIp(r.ip)">{{ tr('拉黑此 IP（7 天）') }}</button>
                         </div>

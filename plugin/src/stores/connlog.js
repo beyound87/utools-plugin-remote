@@ -115,7 +115,8 @@ export function addLog(entry) {
         broadcast: Boolean(entry.broadcast),
         end: accepted ? END_TEXT[entry.reason] || '' : '',
         share: String(entry.share || '').slice(0, 30), // 通过哪个共享密码连接
-        seconds: accepted && entry.startedAt ? Math.round((Date.now() - entry.startedAt) / 1000) : 0
+        seconds: accepted && entry.startedAt ? Math.round((Date.now() - entry.startedAt) / 1000) : 0,
+        acts: String(entry.acts || '').slice(0, 120) // 这次做了什么（传文件、命令行、结束进程等）
     });
     connlog.log.splice(MAX_LOG);
     save();
