@@ -191,9 +191,20 @@ function setPrivacy(on) {
         shown = false; // 助手不可用：不开启（宁可没有隐私屏，也不能让对方看到黑屏）
     }
     controlled.privacy = shown;
+    clearInterval(privacyKeepTimer);
+    // 开着期间每 10 秒续约：插件崩溃或被结束后，助手 30 秒内自动撤掉黑屏
+    if (shown) privacyKeepTimer = setInterval(() => {
+        if (!controlled.privacy) return clearInterval(privacyKeepTimer);
+        try {
+            svc.native.privacyKeep?.();
+        } catch {
+            /* 助手重启中：下次再续 */
+        }
+    }, 10000);
     updateBar();
     return shown;
 }
+let privacyKeepTimer = null;
 
 // ---------- 空闲自动断开 ----------
 let idleTimer = null;

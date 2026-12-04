@@ -209,6 +209,7 @@ public static class UrNative
     static System.Windows.Forms.Form privacyHost; // 隐藏的消息窗口：其他线程经它把操作切到界面线程
     static readonly List<PrivacyForm> privacyForms = new List<PrivacyForm>();
     static System.Windows.Forms.Timer privacyTimer;
+    static long privacyPingTick; // 插件最近一次确认隐私屏还要开着的时间
 
     static readonly object privacyLock = new object();
     static void EnsurePrivacyThread() {
@@ -224,7 +225,10 @@ public static class UrNative
                     var handle = host.Handle; // 建出窗口句柄，Invoke 才可用
                     privacyTimer = new System.Windows.Forms.Timer { Interval = 2000 };
                     // 定期保持最上层（其他置顶窗口可能盖过来）
-                    privacyTimer.Tick += (s, e) => { try { foreach (var f in privacyForms) SetWindowPos(f.Handle, HWND_TOPMOST, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE|NOMOVE|NOACTIVATE */); } catch { } };
+                    privacyTimer.Tick += (s, e) => {
+                        if (privacyForms.Count > 0 && Now() - privacyPingTick > 30000) { ClosePrivacyForms(); return; } // 插件失联：撤掉黑屏
+                        try { foreach (var f in privacyForms) SetWindowPos(f.Handle, HWND_TOPMOST, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE|NOMOVE|NOACTIVATE */); } catch { }
+                    };
                     privacyContext = new System.Windows.Forms.ApplicationContext();
                     privacyHost = host;
                     ready.Set();
@@ -252,6 +256,7 @@ public static class UrNative
     /** rects：[[x, y, w, h], ...]（物理像素，每块显示器一项）；全部窗口都确认排除于采集才算成功 */
     static bool PrivacyShow(object[] rects, string text) {
         if (rects == null || rects.Length == 0 || rects.Length > 16) return false;
+        privacyPingTick = Now();
         return (bool)OnPrivacyThread(() => {
             ClosePrivacyForms();
             foreach (var item in rects) {
@@ -667,6 +672,7 @@ public static class UrNative
             case "keepAwake": return KeepAwake(Convert.ToBoolean(a[0]));
             case "privacyShow": return PrivacyShow(a[0] as object[], a.Length > 1 ? Convert.ToString(a[1]) : "");
             case "privacyHide": return PrivacyHide();
+            case "privacyKeep": { privacyPingTick = Now(); return true; }
             case "clipFiles": return GetClipboardFiles();
             case "setClipFiles": return SetClipboardFiles((object[])a[0]);
             case "wallpaperGet": return GetWallpaper();

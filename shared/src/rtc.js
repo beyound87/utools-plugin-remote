@@ -408,7 +408,8 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
     pc.onicecandidate = (event) => {
         if (!event.candidate) return;
         signal.send({ type: 'ice', candidate: event.candidate.toJSON() });
-        for (const extra of predictPorts(event.candidate)) signal.send({ type: 'ice', candidate: extra });
+        // 端口预测只在连上之后找直连时用（线路重启）：刚建立连接时发几十个猜测地址会让浏览器先逐个试它们，中继要等很久才轮到，连接明显变慢
+        if (ready) for (const extra of predictPorts(event.candidate)) signal.send({ type: 'ice', candidate: extra });
         // 本机路由器端口映射成功后补发一个外网候选
         onLocalCandidate?.(event.candidate, (extra) => !ended && signal.send({ type: 'ice', candidate: extra }));
     };
@@ -1023,7 +1024,7 @@ export function createControlledSession(options) {
     pc.onicecandidate = (event) => {
         if (!event.candidate) return;
         signalSend({ type: 'ice', candidate: event.candidate.toJSON() });
-        for (const extra of predictPorts(event.candidate)) signalSend({ type: 'ice', candidate: extra });
+        if (mode) for (const extra of predictPorts(event.candidate)) signalSend({ type: 'ice', candidate: extra }); // 同上：只在连上之后的线路重启时猜端口，不拖慢首次连接
         onLocalCandidate?.(event.candidate, (extra) => !ended && signalSend({ type: 'ice', candidate: extra }));
     };
     let failTimer = null;
