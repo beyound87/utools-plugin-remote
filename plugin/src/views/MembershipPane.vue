@@ -20,7 +20,7 @@ const PERIOD = { month: '月', quarter: '季', year: '年' };
 
 function specs(tier) {
     const l = LIMITS[tier];
-    return [l.maxHeight >= 2160 ? '最高 4K' : '最高 1080P', `公网 ${l.publicFps} 帧`, l.relayQuality === 'lite' ? '中继 1080P · 15 帧' : '中继全画质', `中继 ${+(l.relayBytes / 1e9).toFixed(1)}GB/月`, l.concurrentSessions === Infinity ? '同时远程不限台数' : `同时远程 ${l.concurrentSessions} 台`];
+    return [l.maxHeight >= 2160 ? '最高 4K' : '最高 1080P', `公网 ${l.publicFps} 帧`, l.relayQuality === 'lite' ? '中继 1080P · 20 帧' : '中继全画质', `中继 ${+(l.relayBytes / 1e9).toFixed(1)}GB/月`, l.concurrentSessions === Infinity ? '同时远程不限台数' : `同时远程 ${l.concurrentSessions} 台`];
 }
 
 function plansOf(tier) {

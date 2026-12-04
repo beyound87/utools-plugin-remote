@@ -26,7 +26,7 @@ export const QUALITY = {
     // 中继多为跨地域长链路（延迟高、易丢包）：优先保证清晰度（文字看得清），带宽不够时降帧率而不是降分辨率。
     // efficient：双方支持时改用 AV1（屏幕内容编码工具，同等清晰度码率约省 25% 以上），省中继流量
     // 免费中继：不降分辨率（720p 放大到 1080p 屏上文字明显发糊），改为降帧率、限码率省流量；静止画面几乎不耗流量，停下来文字就是清楚的
-    relayFree: { maxBitrate: 1_200_000, maxFramerate: 15, maxHeight: 1080, preferResolution: true, efficient: true },
+    relayFree: { maxBitrate: 1_200_000, maxFramerate: 20, maxHeight: 1080, preferResolution: true, efficient: true },
     relay: { maxBitrate: 4_000_000, maxFramerate: 24, scale: 1, preferResolution: true, efficient: true }
 };
 
@@ -42,7 +42,7 @@ export function pickSendCodec(negotiated, { efficient = false, banned = false, c
     const list = (negotiated || []).filter((c) => c?.mimeType && !HELPER_CODEC.test(c.mimeType));
     if (!list.length) return null;
     const av1 = list.find((c) => /\/av1$/i.test(c.mimeType));
-    if (efficient && av1 && !banned && cores >= 4) return av1;
+    if (efficient && av1 && !banned && cores >= 8) return av1;
     // 发送编码默认跟对方 offer 的顺序走（浏览器默认 VP8，软件编码）：改为按本机能力排出的顺序挑第一个协商到的
     // （本机有硬件 H.264 / VP9 时就用它：同样码率更清晰，CPU 占用低得多）
     for (const mime of prefer) {
@@ -393,11 +393,11 @@ export function startControllerSession({ signal, password, onStatus, onStream, o
     /** 局域网：画面一到就显示（Chromium 低延迟播放），省掉几十毫秒缓冲；其他线路保持默认缓冲，避免抖动卡顿 */
     function tuneLatency(route) {
         fastView?.setRoute?.(route); // 帧整形的缓冲上限按线路调整（直连、中继抖动更大）
-        const want = route === 'lan';
+        const want = route === 'lan' ? 0 : route === 'direct' ? 0.06 : null;
         if (!videoReceiver || want === lowLatency) return;
         lowLatency = want;
         try {
-            if ('playoutDelayHint' in videoReceiver) videoReceiver.playoutDelayHint = want ? 0 : null;
+            if ('playoutDelayHint' in videoReceiver) videoReceiver.playoutDelayHint = want;
         } catch {
             /* 不支持：保持默认 */
         }
@@ -1048,7 +1048,15 @@ export function createControlledSession(options) {
     const CORES = globalThis.navigator?.hardwareConcurrency || 0;
     const predictPorts = createPortPredictor();
     let codecSwitch = true; // 浏览器支持会话中切换编码（不支持时首次失败后关闭）
-    let av1Banned = false; // AV1 让 CPU 吃紧后本次远程不再使用
+    // AV1 让 CPU 吃紧后不再使用：记在本机 30 天（每次新远程不必再卡几秒才换回）
+    const AV1_BAN_KEY = 'uremote.av1Banned';
+    let av1Banned = (() => {
+        try {
+            return Date.now() - Number(globalThis.localStorage?.getItem(AV1_BAN_KEY) || 0) < 30 * 86400000;
+        } catch {
+            return false;
+        }
+    })();
     let codecSafe = false; // 黑屏保护触发过：本次远程只用协商出的兼容编码
     let baseCodec = ''; // 协商出的默认发送编码（第一次换编码前记下：换过之后浏览器会把选中的编码排到列表第一位）
     let av1Strikes = 0;
@@ -1610,6 +1618,11 @@ export function createControlledSession(options) {
             av1Strikes = reason === 'cpu' && /\/av1$/i.test(sendCodec) ? av1Strikes + 1 : 0;
             if (av1Strikes >= 2) {
                 av1Banned = true;
+                try {
+                    globalThis.localStorage?.setItem(AV1_BAN_KEY, String(Date.now()));
+                } catch {
+                    /* 存不了：只本次有效 */
+                }
                 av1Strikes = 0;
                 adaptive.update('none'); // 清掉 AV1 期间累计的 CPU 计数，换回原编码后不必再降分辨率
                 await applyQuality();

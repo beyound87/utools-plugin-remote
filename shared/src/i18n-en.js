@@ -2040,5 +2040,6 @@ export default {
     '请输入对方密码；不填直接点连接，会请对方在电脑上点“允许”': 'Enter the password; or leave it empty and click Connect to ask them to click "Allow"',
     '复制失败，请手动选择设备码复制': 'Copy failed, please select the code and copy it manually',
     '{n} 秒后自动拒绝': 'auto-deny in {n}s',
-    '（Esc 拒绝）': ' (Esc to deny)'
+    '（Esc 拒绝）': ' (Esc to deny)',
+    '中继 1080P · 20 帧': 'Relay 1080P · 20 fps'
 };

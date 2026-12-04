@@ -27,6 +27,7 @@ test('AV1 only on bandwidth-costly routes, when negotiated and CPU allows', () =
     assert.equal(pickSendCodec(codecs, { efficient: true, cores: 8 }).mimeType, 'video/AV1');
     assert.equal(pickSendCodec(codecs, { efficient: false, cores: 8 }).mimeType, 'video/H264', 'direct/LAN keep the negotiated codec');
     assert.equal(pickSendCodec(codecs, { efficient: true, cores: 2 }).mimeType, 'video/H264', 'weak CPU');
+    assert.equal(pickSendCodec(codecs, { efficient: true, cores: 6 }).mimeType, 'video/H264', 'software AV1 only on 8+ cores');
     assert.equal(pickSendCodec(codecs, { efficient: true, cores: 8, banned: true }).mimeType, 'video/H264', 'banned after CPU pressure');
     assert.equal(pickSendCodec([{ mimeType: 'video/VP8' }], { efficient: true, cores: 8 }).mimeType, 'video/VP8', 'peer without AV1');
     assert.equal(pickSendCodec([{ mimeType: 'video/rtx' }]), null);
