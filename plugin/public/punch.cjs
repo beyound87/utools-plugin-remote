@@ -148,7 +148,11 @@ function createPuncher(opts = {}) {
                 let lo = sorted[0];
                 for (let i = 0; i < sorted.length; i++) {
                     if (i === sorted.length - 1 || sorted[i + 1] - sorted[i] > 256) {
-                        for (let p = lo; p <= Math.min(65535, sorted[i] + 64) && predicted.length < 600; p++) predicted.push([ip, p]);
+                        // 先扫已见端口之后的 256 个（新开的端口最可能在这里），再扫之前的 256 个和已见范围（端口池会回绕、跳段）；总数最多 1600
+                        const hi = sorted[i];
+                        for (let p = hi + 1; p <= Math.min(65535, hi + 256) && predicted.length < 1600; p++) predicted.push([ip, p]);
+                        for (let p = lo - 1; p >= Math.max(1, lo - 256) && predicted.length < 1600; p--) predicted.push([ip, p]);
+                        for (let p = lo; p <= hi && predicted.length < 1600; p++) predicted.push([ip, p]);
                         lo = sorted[i + 1];
                     }
                 }
@@ -212,7 +216,7 @@ const api = {
         const p = pool.get(id);
         if (!p) return null;
         try {
-            return await p.start(peer, Math.min(15000, Number(ms) || 10000));
+            return await p.start(peer, Math.min(25000, Number(ms) || 10000));
         } finally {
             p.close();
             pool.delete(id);

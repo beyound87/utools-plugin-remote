@@ -793,6 +793,15 @@ function toNative(entry, events, rect) {
         } else if (type === 't' && rect) {
             // 触屏注入（Windows 触摸屏，会员）：换算为物理像素
             if (svc?.platform === 'win32' && tierHas(effectiveTier(entry), 'touchInjection')) out.push(['t', a, b, Math.round(rect.x + event[3] * Math.max(0, rect.width - 1)), Math.round(rect.y + event[4] * Math.max(0, rect.height - 1))]);
+        } else if (type === 'p' && rect) {
+            const px = Math.round(rect.x + b * Math.max(0, rect.width - 1));
+            const py = Math.round(rect.y + event[3] * Math.max(0, rect.height - 1));
+            if (svc?.platform === 'win32') out.push(['p', a, px, py, Math.round(event[4] * 1024), event[5], event[6]]); // 系统笔输入（压感 0~1024）
+            else {
+                out.push(['m', px, py]); // 其他系统：笔当鼠标
+                if (a === 0) out.push(['d', 0]);
+                else if (a === 2) out.push(['u', 0]);
+            }
         } else if (type === 'r') {
             // 相对移动（游戏模式）：Windows 且有会员权益时才执行
             if (svc?.platform === 'win32' && tierHas(effectiveTier(entry), 'relativeMouse')) out.push(['r', a, b]);
@@ -2404,10 +2413,10 @@ async function punchTest(entry, message) {
     lastPunchAt = Date.now(); // 全局：所有远程合计每分钟最多一次
     let id = null;
     try {
-        const prepared = await svc.punch.prepare({ sockets: 24 });
+        const prepared = await svc.punch.prepare({ sockets: 48 }); // 被控端（常在公司严格网络里）多开端口：撞上的机会更大
         id = prepared.id;
         send({ step: 'info', info: prepared.info });
-        const result = await svc.punch.start(id, message.info, 10000);
+        const result = await svc.punch.start(id, message.info, 20000);
         id = null;
         send({ step: 'result', ok: Boolean(result), ms: result?.ms || 0, how: result?.how || '' });
     } catch (error) {

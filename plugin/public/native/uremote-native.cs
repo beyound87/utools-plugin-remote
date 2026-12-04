@@ -136,6 +136,46 @@ public static class UrNative
     struct POINTER_TOUCH_INFO { public POINTER_INFO pointerInfo; public int touchFlags; public int touchMask; public RECT rcContact; public RECT rcContactRaw; public uint orientation; public uint pressure; }
     [DllImport("user32.dll", SetLastError = true)] static extern bool InitializeTouchInjection(uint maxCount, int mode);
     [DllImport("user32.dll", SetLastError = true)] static extern bool InjectTouchInput(uint count, [In] POINTER_TOUCH_INFO[] contacts);
+    // ---------- 手写笔（合成笔设备，带压感与倾斜；Windows 10 1809+） ----------
+    [StructLayout(LayoutKind.Sequential)]
+    struct POINTER_PEN_INFO { public POINTER_INFO pointerInfo; public int penFlags; public int penMask; public uint pressure; public uint rotation; public int tiltX; public int tiltY; }
+    [StructLayout(LayoutKind.Explicit)]
+    struct POINTER_TYPE_INFO { [FieldOffset(0)] public int type; [FieldOffset(8)] public POINTER_PEN_INFO pen; [FieldOffset(8)] public POINTER_TOUCH_INFO touch; }
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr CreateSyntheticPointerDevice(int pointerType, uint maxCount, int mode);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool InjectSyntheticPointerInput(IntPtr device, [In] POINTER_TYPE_INFO[] info, uint count);
+    static IntPtr penDevice = IntPtr.Zero;
+    static bool penUnsupported;
+    static volatile bool penDown;
+    static int penX, penY; // 最后位置：连接断开时在这里抬笔（不能抬在屏幕左上角）
+    static readonly object PenLock = new object();
+    /** 返回 false：系统不支持合成笔，调用方改用鼠标 */
+    static bool Pen(int phase, int x, int y, int pressure, int tiltX, int tiltY) {
+        lock (PenLock) {
+            if (penUnsupported) return false;
+            if (penDevice == IntPtr.Zero) {
+                try { penDevice = CreateSyntheticPointerDevice(3 /* PT_PEN */, 1, 1 /* POINTER_FEEDBACK_DEFAULT */); } catch { penDevice = IntPtr.Zero; }
+                if (penDevice == IntPtr.Zero) { penUnsupported = true; return false; }
+            }
+            var info = new POINTER_TYPE_INFO { type = 3 };
+            info.pen.pointerInfo.pointerType = 3;
+            info.pen.pointerInfo.pointerId = 1;
+            info.pen.pointerInfo.ptPixelLocation = new POINT { X = x, Y = y };
+            // 0 落笔 1 书写 2 抬笔 3 悬停
+            // 接触中带 FIRSTBUTTON：部分老程序靠它当作左键按下
+            info.pen.pointerInfo.pointerFlags = phase == 0 ? (0x2 | 0x4 | 0x10 | 0x10000) : phase == 1 ? (0x2 | 0x4 | 0x10 | 0x20000) : phase == 2 ? (0x2 | 0x40000) : (0x2 | 0x20000);
+            info.pen.penMask = 0x1 | 0x4 | 0x8; // 压力、倾斜 x、倾斜 y
+            info.pen.pressure = (uint)Math.Max(0, Math.Min(1024, phase == 0 || phase == 1 ? Math.Max(1, pressure) : 0));
+            info.pen.tiltX = Math.Max(-90, Math.Min(90, tiltX));
+            info.pen.tiltY = Math.Max(-90, Math.Min(90, tiltY));
+            bool ok = InjectSyntheticPointerInput(penDevice, new[] { info }, 1);
+            if (ok) { penDown = phase == 0 || phase == 1 ? true : phase == 2 ? false : penDown; penX = x; penY = y; }
+            return true; // 设备可用：偶发注入失败丢弃这一帧，不混入鼠标事件
+        }
+    }
+    static void ReleasePen() {
+        if (!penDown) return;
+        try { Pen(2, penX, penY, 0, 0, 0); } catch { }
+    }
     static bool touchReady;
     static readonly Dictionary<int, POINT> touches = new Dictionary<int, POINT>();
     /** events：[id, phase, x, y]（物理像素） */
@@ -582,7 +622,7 @@ public static class UrNative
         helperMutex = new Mutex(true, "Local\\uRemote.NativeHelper." + pipeName, out created);
         if (!created) return;
         InitCursors();
-        AppDomain.CurrentDomain.ProcessExit += (s, e) => { ReleaseAllHeld(); ReleaseTouches(); RestoreTopology(); lock (CursorLock) RestoreCursor(true); };
+        AppDomain.CurrentDomain.ProcessExit += (s, e) => { ReleaseAllHeld(); ReleaseTouches(); ReleasePen(); RestoreTopology(); lock (CursorLock) RestoreCursor(true); };
         WatchOwner(ownerPid);
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
@@ -715,6 +755,7 @@ public static class UrNative
         {
             ReleaseHeld(held); // 连接断开：这条连接按下的键、鼠标键全部抬起
             ReleaseTouches(); // 以及按在屏上的手指
+            ReleasePen(); // 和按着的笔
             lock (HeldLock) AllHeld.Remove(held);
             try { server.Dispose(); } catch { }
         }
@@ -761,6 +802,7 @@ public static class UrNative
             case "privacyHide": return PrivacyHide();
             case "privacyKeep": { privacyPingTick = Now(); return privacyForms.Count > 0; }
             case "privacyLockFailed": return inputLockFailed;
+            case "penReady": return penDevice != IntPtr.Zero && !penUnsupported; // 手写笔走的是系统笔输入（而不是退回鼠标）
             case "clipFiles": return GetClipboardFiles();
             case "setClipFiles": return SetClipboardFiles((object[])a[0]);
             case "wallpaperGet": return GetWallpaper();
@@ -807,6 +849,29 @@ public static class UrNative
             {
                 lastInjectTick = Now();
                 touchEvents.Add(e);
+            }
+            else if (type == "p" && e.Length >= 7)
+            {
+                lastInjectTick = Now();
+                int phase = I(e[1]), px = I(e[2]), py = I(e[3]);
+                // 先把前面排着的鼠标 / 键盘事件发出去，保持先后顺序
+                if (list.Count > 0) { var pending = list.ToArray(); SendInput((uint)pending.Length, pending, Marshal.SizeOf(typeof(INPUT))); list.Clear(); }
+                if (!Pen(phase, px, py, I(e[4]), I(e[5]), I(e[6])))
+                {
+                    // 不支持合成笔（Windows 10 1809 以前）：笔当鼠标
+                    var move = new INPUT { type = INPUT_MOUSE };
+                    move.u.mi.dx = (int)Math.Round((px - vx) * 65535.0 / vw);
+                    move.u.mi.dy = (int)Math.Round((py - vy) * 65535.0 / vh);
+                    move.u.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+                    list.Add(move);
+                    if (phase == 0 || phase == 2)
+                    {
+                        var btn = new INPUT { type = INPUT_MOUSE };
+                        btn.u.mi.dwFlags = phase == 0 ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
+                        list.Add(btn);
+                        if (held != null) lock (HeldLock) { if (phase == 0) held.Add("b:0"); else held.Remove("b:0"); } // 连接断开时补抬左键
+                    }
+                }
             }
             else if (type == "r" && e.Length >= 3)
             {

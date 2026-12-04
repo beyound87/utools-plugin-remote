@@ -100,8 +100,23 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
     // ---------- 鼠标 ----------
     let relRest = [0, 0]; // 相对位移的小数部分（高分屏下 movementX 可能是小数）
     const locked = () => document.pointerLockElement === video;
+    // 手写笔（Surface 笔、数位屏等）：按笔事件发给对方，对方 Windows 收到的是真正的笔输入（压感、倾斜），画图、签字、批注都按笔处理
+    let penDown = false;
+    const penEvent = (event, phase) => {
+        const point = normalizePoint(video, event.clientX, event.clientY);
+        if (!point) return null;
+        cursor = point;
+        const tilt = (v) => Math.max(-90, Math.min(90, Math.round(Number(v) || 0)));
+        return ['p', phase, point[0], point[1], phase === 3 || phase === 2 ? 0 : Math.max(0.01, Math.min(1, Number(event.pressure) || 0.5)), tilt(event.tiltX), tilt(event.tiltY)];
+    };
+    const isPen = (event) => event.pointerType === 'pen' && prefs().pen !== false && !locked();
     function onPointerMove(event) {
         if (event.pointerType === 'touch') return;
+        if (isPen(event)) {
+            const e = penEvent(event, penDown ? 1 : 3);
+            if (e) push(e);
+            return;
+        }
         if (locked()) {
             const k = Number(prefs().relSpeed) || 1; // 游戏模式灵敏度
             const fx = event.movementX * k + relRest[0];
@@ -122,6 +137,20 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
         if (event.pointerType === 'touch') return;
         event.preventDefault();
         video.focus?.();
+        if (isPen(event) && event.button === 0) {
+            if (!enabled()) return; // 仅查看等：不落笔（否则抬笔时会发出一个对方没有对应落笔的抬起）
+            const e = penEvent(event, 0);
+            if (e) {
+                penDown = true;
+                pushNow(e);
+            }
+            try {
+                video.setPointerCapture(event.pointerId);
+            } catch {
+                /* 忽略 */
+            }
+            return;
+        }
         const point = normalizePoint(video, event.clientX, event.clientY);
         if (point) cursor = point;
         if (event.button >= 0 && event.button <= 4) {
@@ -140,6 +169,11 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
     function onPointerUp(event) {
         if (event.pointerType === 'touch') return;
         event.preventDefault();
+        if (penDown && event.pointerType === 'pen') {
+            penDown = false;
+            pushRelease(event.type === 'pointercancel' ? ['p', 2, cursor[0], cursor[1], 0, 0, 0] : penEvent(event, 2) || ['p', 2, cursor[0], cursor[1], 0, 0, 0]); // 被打断时的坐标可能是 0,0：用最后位置
+            return;
+        }
         const button = buttonMap.has(event.button) ? buttonMap.get(event.button) : mapButton(event.button);
         buttonMap.delete(event.button);
         if (pressedButtons.delete(button)) pushRelease(['u', button]);
@@ -194,6 +228,10 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
             clearTimeout(touch.timer);
             if (touch.dragging) events.push(['u', 0]);
             touch.dragging = false;
+        }
+        if (penDown) {
+            penDown = false;
+            events.push(['p', 2, cursor[0], cursor[1], 0, 0, 0]); // 笔还按着：抬笔
         }
         // 触屏模式按在屏上的手指：全部抬起（坐标用最后已知的光标位置，抬起时对方只看编号）
         for (const id of fingers.values()) events.push(['t', id, 2, cursor[0], cursor[1]]);
@@ -371,6 +409,7 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
     video.addEventListener('pointermove', onPointerMove);
     video.addEventListener('pointerdown', onPointerDown);
     video.addEventListener('pointerup', onPointerUp);
+    video.addEventListener('pointercancel', onPointerUp); // 笔离开感应范围、被系统手势打断：同样按抬起处理
     video.addEventListener('wheel', onWheel, { passive: false });
     video.addEventListener('contextmenu', onContextMenu);
     video.addEventListener('touchstart', onTouchStart, { passive: false });
@@ -403,6 +442,7 @@ export function attachInput(video, { send, enabled = () => true, touchMode = () 
             video.removeEventListener('pointermove', onPointerMove);
             video.removeEventListener('pointerdown', onPointerDown);
             video.removeEventListener('pointerup', onPointerUp);
+            video.removeEventListener('pointercancel', onPointerUp);
             video.removeEventListener('wheel', onWheel);
             video.removeEventListener('contextmenu', onContextMenu);
             video.removeEventListener('touchstart', onTouchStart);

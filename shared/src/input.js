@@ -43,6 +43,7 @@ export function sanitizeInput(batch) {
         else if (type === 'r' && relative(a) && relative(b)) out.push(['r', a, b]);
         else if (type === 't' && Number.isInteger(a) && a >= 0 && a <= 9 && [0, 1, 2].includes(b) && unit(event[3]) && unit(event[4])) out.push(['t', a, b, event[3], event[4]]);
         else if ((type === 'kd' || type === 'ku') && isKnownKey(a)) out.push([type, a]);
+        else if (type === 'p' && [0, 1, 2, 3].includes(a) && unit(b) && unit(event[3]) && typeof event[4] === 'number' && event[4] >= 0 && event[4] <= 1 && Number.isInteger(event[5]) && Math.abs(event[5]) <= 90 && Number.isInteger(event[6]) && Math.abs(event[6]) <= 90) out.push(['p', a, b, event[3], event[4], event[5], event[6]]);
     }
     return out;
 }
@@ -70,6 +71,7 @@ export function createPressedTracker() {
     const keys = new Set();
     const buttons = new Set();
     const touches = new Map(); // 手指编号 → 最后位置
+    let pen = null; // 笔按着时的最后位置
     return {
         track(event) {
             if (event[0] === 'kd') keys.add(event[1]);
@@ -79,10 +81,15 @@ export function createPressedTracker() {
             else if (event[0] === 't') {
                 if (event[2] === 2) touches.delete(event[1]);
                 else touches.set(event[1], [event[3], event[4]]);
+            } else if (event[0] === 'p') {
+                if (event[1] === 0 || event[1] === 1) pen = [event[2], event[3]];
+                else if (event[1] === 2) pen = null;
             }
         },
         releaseAll() {
             const out = [...keys].map((code) => ['ku', code]).concat([...buttons].map((b) => ['u', b])).concat([...touches].map(([id, [x, y]]) => ['t', id, 2, x, y]));
+            if (pen) out.push(['p', 2, pen[0], pen[1], 0, 0, 0]);
+            pen = null;
             keys.clear();
             buttons.clear();
             touches.clear();

@@ -229,7 +229,7 @@ const qualityRows = computed(() => {
 function punchText(p) {
     if (p.state === 'running') return '进行中…';
     if (p.state === 'failed') return `没测成（${p.reason || ''}）`;
-    return p.ok ? `能打通（${(p.ms / 1000).toFixed(1)} 秒）` : '10 秒内没打通';
+    return p.ok ? `能打通（${(p.ms / 1000).toFixed(1)} 秒）` : '20 秒内没打通';
 }
 // 手机双指缩放：只放大本地显示，不影响对方电脑
 const zoom = ref({ scale: 1, x: 0, y: 0 });

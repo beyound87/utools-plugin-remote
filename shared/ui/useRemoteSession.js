@@ -1201,7 +1201,7 @@ export function useRemoteSession(options = {}) {
             });
             const seen = (await session?.remoteSrflx?.().catch(() => [])) || [];
             const merged = { ...peerInfo, mapped: [...(peerInfo?.mapped || []), ...seen.filter((e) => !(peerInfo?.mapped || []).some((m) => m.ip === e.ip && m.port === e.port))].slice(0, 64) };
-            const result = await options.punch.start(id, merged, 12000);
+            const result = await options.punch.start(id, merged, 20000);
             id = null;
             state.punch = { ...state.punch, state: 'done', ok: Boolean(result), ms: result?.ms || 0, how: result?.how || '', mine: (mine.info?.mapped || []).length, theirs: (peerInfo?.mapped || []).length, mineRange: portRanges(mine.info?.mapped), theirRange: portRanges(merged.mapped) };
         } catch (error) {
@@ -1234,7 +1234,7 @@ export function useRemoteSession(options = {}) {
         if (p.state === 'running') return '打洞测试：进行中…';
         if (p.state === 'failed') return `打洞测试：没测成（${p.reason}）`;
         const peer = p.peer ? `；对方：${p.peer.ok ? `打通（${(p.peer.ms / 1000).toFixed(1)} 秒）` : '没打通'}` : '';
-        return `打洞测试：${p.ok ? `打通（${(p.ms / 1000).toFixed(1)} 秒，${p.how === 'in' ? '收到对方探测' : '收到对方应答'}）` : '10 秒内没打通'}；本机端口映射 ${p.mine} 个、对方 ${p.theirs} 个${peer}；本机 ${p.mineRange || '-'}；对方 ${p.theirRange || '-'}`;
+        return `打洞测试：${p.ok ? `打通（${(p.ms / 1000).toFixed(1)} 秒，${p.how === 'in' ? '收到对方探测' : '收到对方应答'}）` : '20 秒内没打通'}；本机端口映射 ${p.mine} 个、对方 ${p.theirs} 个${peer}；本机 ${p.mineRange || '-'}；对方 ${p.theirRange || '-'}`;
     }
 
     function resetSessionState() {
